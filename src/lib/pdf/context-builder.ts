@@ -81,10 +81,7 @@ export function buildKashafContext(
       destination: ride.destination,
       trip_type: ride.tripType || undefined,
       flight_number: ride.flightNumber || undefined,
-      notes:
-        ride.notes && ride.notes.trim() && ride.notes.trim().toLowerCase() !== "none"
-          ? ride.notes
-          : `${ride.pickup} to ${ride.destination}`,
+      notes: `${ride.pickup} to ${ride.destination}`,
       datetime: formatDateLong(ride.date),
     },
     driver: driver
