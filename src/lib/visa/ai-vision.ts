@@ -30,16 +30,149 @@ function nextGeminiKey(): string | null {
   return key;
 }
 
-// Groq model for vision
-const GROQ_VISION_MODEL = "qwen/qwen3.8-27b";
-// Gemini model for vision (single best available)
-const GEMINI_VISION_MODEL = "gemini-3.5-flash-lite";
+// Groq model for vision & text
+const GROQ_MODEL = "qwen/qwen3.8-27b";
+// Gemini models (supports native PDF + image vision)
+const GEMINI_MODELS = ["gemini-3-flash-preview", "gemini-flash-latest"];
+
+const EXTRACTION_PROMPT = `You are an expert immigration document and Saudi visa analyzer.
+Analyze this visa, passport, or travel permit document (English, Arabic, or bilingual; digital PDF, scanned PDF, or photo).
+If an MRZ (Machine Readable Zone, e.g. "1<KGZMAMATOV<<ONARVAI..." / "AC37873871KGZ...") is present at the bottom, cross-check the name, passport number, and 3-letter nationality code against the main fields.
+
+Return a valid JSON object with exactly these 4 keys:
+
+1. "fullName": The full personal name of the visa holder / passenger in English (e.g. "ONARVAI MAMATOV", "MOHAMMED KHALID AL-HARBI").
+   - NEVER include label prefixes like "Name", "The Name", "thename", "Holder:", "Applicant:", "Beneficiary:", or "الاسم".
+   - NEVER include titles like "MR", "MRS", "MS".
+   - NEVER return a country, nationality, or issuing authority (like "Kyrgyzstan", "Saudi Digital Embassy", "Kingdom of Saudi Arabia").
+   - If the personal traveler name is not on the document, set "".
+
+2. "passportNumber": The passport number or primary travel document number (e.g. "AC3787387", "A12345678").
+   - Must come from the "Passport No." / "رقم جواز السفر" field or the MRZ passport field.
+   - NEVER return words from Place of Issue (like "DIGITAL" or "EMBASSY"), and NEVER return Visa No., Application No., or Border No.
+
+3. "nationality": The traveler's nationality or country of citizenship in standard English (e.g. "Kyrgyzstan", "Saudi Arabia", "Pakistan", "India", "Egypt", "Indonesia", "United Kingdom", "Bangladesh", "Turkey", "Jordan", "Syria").
+   - If written with Arabic/English combined (e.g. "Kyrgyzstan - قرغيزستان"), return only the clean English country name ("Kyrgyzstan").
+   - If only in Arabic, translate to standard English country name.
+
+4. "visaType": The visa type in clean English (e.g. "Umrah", "Tourism Visit", "Business Visit", "Work", "Family Visit", "Residence").
+   - If Umrah, return strictly "Umrah" with no trailing hyphens or entry types.
+   - Strip Arabic suffixes (e.g. "Tourism Visit - زيارة سياحة" -> "Tourism Visit").
+
+If any field is missing or unreadable, set its value to "".`;
+
+async function callGemini(
+  geminiKey: string,
+  mimeType: string,
+  base64Data: string,
+  prompt: string
+): Promise<{ payload: AiVisaPayload | null; error: string }> {
+  let lastError = "";
+  for (const model of GEMINI_MODELS) {
+    try {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${geminiKey}`;
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 12000);
+
+      const response = await fetch(url, {
+        method: "POST",
+        signal: controller.signal,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [
+            {
+              parts: [
+                { text: prompt },
+                { inline_data: { mime_type: mimeType, data: base64Data } },
+              ],
+            },
+          ],
+          generationConfig: {
+            response_mime_type: "application/json",
+            temperature: 0.1,
+          },
+        }),
+      });
+
+      clearTimeout(timeout);
+
+      if (response.ok) {
+        const data = await response.json();
+        const rawJsonText = data.candidates?.[0]?.content?.parts?.[0]?.text;
+        if (rawJsonText) {
+          const parsed = JSON.parse(rawJsonText);
+          if (parsed && (parsed.fullName || parsed.passportNumber)) {
+            return { payload: parsed, error: "" };
+          }
+        }
+      } else {
+        const errBody = await response.text().catch(() => response.statusText);
+        lastError = `Gemini (${model}) HTTP ${response.status}: ${errBody.slice(0, 180)}`;
+        console.warn("[ai-vision]", lastError);
+      }
+    } catch (err) {
+      lastError = `Gemini (${model}): ${err instanceof Error ? err.message : String(err)}`;
+      console.warn("[ai-vision]", lastError);
+    }
+  }
+  return { payload: null, error: lastError };
+}
+
+async function callGroq(
+  groqKey: string,
+  content: Array<Record<string, unknown>> | string
+): Promise<{ payload: AiVisaPayload | null; error: string }> {
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 8000);
+
+    const groqRes = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+      method: "POST",
+      signal: controller.signal,
+      headers: {
+        Authorization: `Bearer ${groqKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model: GROQ_MODEL,
+        messages: [{ role: "user", content }],
+        response_format: { type: "json_object" },
+        temperature: 0.1,
+        max_tokens: 400,
+      }),
+    });
+
+    clearTimeout(timeout);
+
+    if (groqRes.ok) {
+      const data = await groqRes.json();
+      const text = data.choices?.[0]?.message?.content;
+      if (text) {
+        const parsed = JSON.parse(text);
+        if (parsed && (parsed.fullName || parsed.passportNumber)) {
+          return { payload: parsed, error: "" };
+        }
+      }
+      return { payload: null, error: "Groq returned empty payload" };
+    }
+
+    const errBody = await groqRes.text().catch(() => groqRes.statusText);
+    const error = `Groq HTTP ${groqRes.status}: ${errBody.slice(0, 150)}`;
+    console.warn("[ai-vision]", error);
+    return { payload: null, error };
+  } catch (err) {
+    const error = `Groq: ${err instanceof Error ? err.message : String(err)}`;
+    console.warn("[ai-vision]", error);
+    return { payload: null, error };
+  }
+}
 
 export async function aiExtractVisa(input: {
   buffer: Uint8Array;
   mimeType?: string;
   fileName?: string;
   preExtractedImages?: Buffer[];
+  extractedText?: string;
 }): Promise<VisaExtractionResult | null> {
   // In unit test environment, bypass external network requests unless explicitly enabled
   if (process.env.NODE_ENV === "test" && !process.env.ENABLE_AI_IN_TESTS) {
@@ -56,7 +189,7 @@ export async function aiExtractVisa(input: {
   if (!groqKey && !geminiKey) return null;
   try {
     let mimeType = (input.mimeType || "").toLowerCase();
-    let imageBuffer = Buffer.from(input.buffer);
+    let fileBuffer = Buffer.from(input.buffer);
 
     // Determine correct MIME type
     if (!mimeType || mimeType === "application/octet-stream") {
@@ -69,7 +202,7 @@ export async function aiExtractVisa(input: {
 
     // If caller already extracted PDF images, use the first one directly
     if (input.preExtractedImages && input.preExtractedImages.length > 0) {
-      imageBuffer = Buffer.from(input.preExtractedImages[0]) as Buffer<ArrayBuffer>;
+      fileBuffer = Buffer.from(input.preExtractedImages[0]) as Buffer<ArrayBuffer>;
       mimeType = "image/png";
     }
 
@@ -77,7 +210,7 @@ export async function aiExtractVisa(input: {
     if (mimeType.startsWith("image/")) {
       try {
         const sharp = (await import("sharp")).default;
-        imageBuffer = await sharp(imageBuffer)
+        fileBuffer = await sharp(fileBuffer)
           .rotate()
           .flatten({ background: "#ffffff" })
           .resize({ width: 1600, height: 1600, fit: "inside", withoutEnlargement: true })
@@ -89,134 +222,41 @@ export async function aiExtractVisa(input: {
       }
     }
 
-    const base64Data = imageBuffer.toString("base64");
-
-    const prompt = `You are an expert immigration document and visa analyzer.
-Analyze this visa, passport, or travel permit document (which may be in English, Arabic, or bilingual, scanned, photographed, or digital).
-Extract the traveler/passenger information into a valid JSON object with exactly these 4 keys:
-
-1. "fullName": The full personal name of the visa holder or passenger in English (e.g. "MOHAMMED KHALID AL-HARBI").
-   - NEVER include label prefixes like "The Name", "thename", "Name:", "Holder:", "Applicant:", "Beneficiary:", or "الاسم".
-   - NEVER include titles like "MR", "MRS", "MS".
-   - CRITICAL: A passenger's name is NEVER a country or nationality. If the personal traveler name is not on the document, leave it empty "".
-
-2. "passportNumber": The passport number or primary travel document number (e.g. "A12345678", "P98765432").
-   - Do not include Visa Number, Border Number, or Application Number here.
-
-3. "nationality": The traveler's nationality or country of citizenship in standard English (e.g. "Saudi Arabia", "Pakistan", "India", "Egypt", "Indonesia", "United Kingdom", "United States", "Bangladesh", "Turkey", "Jordan", "Syria").
-   - If written in Arabic (like "باكستان" or "مصر" or "المملكة العربية السعودية"), convert to standard English country name.
-
-4. "visaType": The visa type (e.g. "Umrah", "Tourism Visit", "Business", "Work", "Family Visit", "Residence").
-   - If Umrah, return strictly "Umrah" with no trailing hyphens or entry types.
-
-If any field is missing or cannot be found from the document, set its value to an empty string "".`;
-
+    const base64Data = fileBuffer.toString("base64");
     let payload: AiVisaPayload | null = null;
     let lastError = "";
 
-    // 1. Primary: Groq Vision — ultra-fast ~1s, 3s timeout to fail fast on rate limits
-    if (groqKey && mimeType.startsWith("image/")) {
-      try {
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 3000);
-
-        const groqRes = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-          method: "POST",
-          signal: controller.signal,
-          headers: {
-            Authorization: `Bearer ${groqKey}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            model: GROQ_VISION_MODEL,
-            messages: [
-              {
-                role: "user",
-                content: [
-                  { type: "text", text: prompt },
-                  {
-                    type: "image_url",
-                    image_url: {
-                      url: `data:${mimeType};base64,${base64Data}`,
-                    },
-                  },
-                ],
-              },
-            ],
-            response_format: { type: "json_object" },
-            temperature: 0.1,
-            max_tokens: 300,
-          }),
-        });
-
-        clearTimeout(timeout);
-
-        if (groqRes.ok) {
-          const data = await groqRes.json();
-          const content = data.choices?.[0]?.message?.content;
-          if (content) {
-            const parsed = JSON.parse(content);
-            if (parsed && (parsed.fullName || parsed.passportNumber)) {
-              payload = parsed;
-            }
-          }
-        } else {
-          const errBody = await groqRes.text().catch(() => groqRes.statusText);
-          lastError = `Groq HTTP ${groqRes.status}: ${errBody.slice(0, 150)}`;
-          console.warn("[ai-vision] Groq failed:", lastError);
-        }
-      } catch (err) {
-        lastError = err instanceof Error ? err.message : String(err);
-        console.warn("[ai-vision] Groq error:", lastError);
+    if (mimeType === "application/pdf") {
+      // 1. Primary for PDFs: Gemini native PDF vision (reads layout + images + MRZ)
+      if (geminiKey) {
+        const res = await callGemini(geminiKey, mimeType, base64Data, EXTRACTION_PROMPT);
+        payload = res.payload;
+        lastError = res.error;
       }
-    }
 
-    // 2. Fallback: Google Gemini (uses rotated key)
-    if ((!payload || (!payload.fullName && !payload.passportNumber)) && geminiKey) {
-      try {
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_VISION_MODEL}:generateContent?key=${geminiKey}`;
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 5000);
+      // 2. Fallback for PDFs: send extracted PDF text to Groq LLM if Gemini failed/unavailable
+      if ((!payload || (!payload.fullName && !payload.passportNumber)) && groqKey && input.extractedText?.trim()) {
+        const textPrompt = `${EXTRACTION_PROMPT}\n\nHere is the raw text extracted from the PDF:\n---\n${input.extractedText.slice(0, 6000)}\n---`;
+        const res = await callGroq(groqKey, textPrompt);
+        payload = res.payload;
+        lastError = res.error || lastError;
+      }
+    } else if (mimeType.startsWith("image/")) {
+      // 1. Primary for images: Gemini Vision (highest accuracy on bilingual visas & MRZ)
+      if (geminiKey) {
+        const res = await callGemini(geminiKey, mimeType, base64Data, EXTRACTION_PROMPT);
+        payload = res.payload;
+        lastError = res.error;
+      }
 
-        const response = await fetch(url, {
-          method: "POST",
-          signal: controller.signal,
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [
-              {
-                parts: [
-                  { text: prompt },
-                  { inline_data: { mime_type: mimeType, data: base64Data } },
-                ],
-              },
-            ],
-            generationConfig: {
-              response_mime_type: "application/json",
-              temperature: 0.1,
-            },
-          }),
-        });
-
-        clearTimeout(timeout);
-
-        if (response.ok) {
-          const data = await response.json();
-          const rawJsonText = data.candidates?.[0]?.content?.parts?.[0]?.text;
-          if (rawJsonText) {
-            const parsed = JSON.parse(rawJsonText);
-            if (parsed && (parsed.fullName || parsed.passportNumber)) {
-              payload = parsed;
-            }
-          }
-        } else {
-          const errBody = await response.text().catch(() => response.statusText);
-          lastError = `Gemini HTTP ${response.status}: ${errBody.slice(0, 200)}`;
-          console.warn("[ai-vision] Gemini failed:", lastError);
-        }
-      } catch (err) {
-        lastError = err instanceof Error ? err.message : String(err);
-        console.warn("[ai-vision] Gemini error:", lastError);
+      // 2. Fallback for images: Groq Vision
+      if ((!payload || (!payload.fullName && !payload.passportNumber)) && groqKey) {
+        const res = await callGroq(groqKey, [
+          { type: "text", text: EXTRACTION_PROMPT },
+          { type: "image_url", image_url: { url: `data:${mimeType};base64,${base64Data}` } },
+        ]);
+        payload = res.payload;
+        lastError = res.error || lastError;
       }
     }
 
@@ -237,7 +277,10 @@ If any field is missing or cannot be found from the document, set its value to a
     let passportNumber = (payload.passportNumber || "").trim().toUpperCase();
     passportNumber = passportNumber.replace(/[^A-Z0-9-]/g, "");
 
-    let nationality = (payload.nationality || "").trim();
+    let nationality = (payload.nationality || "").trim()
+      .replace(/\s*[-–—]\s*[\u0600-\u06FF\s]+$/g, "")
+      .replace(/^[\u0600-\u06FF\s]+\s*[-–—]\s*/g, "")
+      .trim();
     let visaType = (payload.visaType || "").trim();
 
     // Invalidate fullName if it was accidentally assigned a country or matches nationality

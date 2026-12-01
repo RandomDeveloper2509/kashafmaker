@@ -18,14 +18,13 @@ export async function extractVisaInformation(input: ExtractVisaInput): Promise<V
     throw Object.assign(new Error(validation.error), { status: 400 });
   }
 
-  // --- 1. FOR PDFs: 100% OCR Plus Only (NO AI Vision) ---
-  // Pure local extraction (native text layout + embedded image OCR)
+  // --- 1. FOR PDFs: AI Vision First (native PDF + extracted text fallback), then local OCR Plus ---
   if (validation.kind === "pdf") {
     let pdfText = "";
     let pdfTextTokens: LayoutToken[] = [];
     let pdfImages: Buffer[] = [];
 
-    // 1a. Native Text extraction
+    // 1a. Native Text extraction (fast local parse; also passed to AI as text fallback)
     try {
       const layout = await extractPdfLayout(input.buffer);
       pdfText = layout.text;
@@ -34,14 +33,31 @@ export async function extractVisaInformation(input: ExtractVisaInput): Promise<V
       // PDF.js couldn't parse
     }
 
-    // 1b. Embedded images
+    // 1b. AI Vision / LLM extraction (unless ocrOnly was explicitly requested)
+    if (!input.ocrOnly) {
+      try {
+        const aiResult = await aiExtractVisa({
+          buffer: input.buffer,
+          mimeType: "application/pdf",
+          fileName: input.fileName,
+          extractedText: pdfText,
+        });
+        if (aiResult && (isExtractionComplete(aiResult) || aiResult.fullName || aiResult.passportNumber)) {
+          return aiResult;
+        }
+      } catch {
+        // Fall through to local OCR Plus
+      }
+    }
+
+    // 1c. Embedded images for local OCR fallback
     try {
       pdfImages = await extractPdfEmbeddedImages(input.buffer);
     } catch {
       pdfImages = [];
     }
 
-    // Run OCR Plus (PDF native text + embedded image OCR)
+    // Run local OCR Plus fallback (PDF native text + embedded image OCR)
     return extractFromPdf(input.buffer, pdfText, pdfTextTokens, pdfImages);
   }
 

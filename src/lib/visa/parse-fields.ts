@@ -1135,7 +1135,7 @@ function passportCandidates(value: string) {
       if (/^\d+$/.test(clean)) {
         return clean.length >= 6 && clean.length <= 12;
       }
-      return /^[A-Z0-9]+$/.test(clean) && /[A-Z]/.test(clean);
+      return /^[A-Z0-9]+$/.test(clean) && /[A-Z]/.test(clean) && /\d/.test(clean);
     });
 }
 
