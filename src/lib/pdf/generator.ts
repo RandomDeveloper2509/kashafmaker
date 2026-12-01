@@ -350,7 +350,8 @@ async function drawTextField(
   const wrapped = wrapToFit(text, font, field.fontSize, field.width, maxLines);
   const fontSize = wrapped.size;
   const pageHeight = page.getHeight();
-  const y = field.pdfBaseline ?? pageHeight - field.y - fontSize;
+  const baseLineY = field.pdfBaseline ?? pageHeight - field.y - fontSize;
+  const y = field.pdfBaseline && wrapped.lines.length > 1 ? baseLineY + fontSize * 0.45 : baseLineY;
   const lineGap = fontSize * 1.12;
   const color = field.color || (field.page === 2 ? [0.28, 0.28, 0.28] : [0, 0, 0]);
 
