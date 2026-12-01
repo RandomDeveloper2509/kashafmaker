@@ -20,21 +20,29 @@ const LOCATION_SUGGESTIONS = [
   "Jeddah Airport",
 ];
 
-function LocationInput({
+const VISA_TYPE_SUGGESTIONS = [
+  "Tourism Visa",
+  "Umrah Visa",
+  "Iqamah",
+];
+
+function SuggestionInput({
   label,
   placeholder,
   value,
   onChange,
+  suggestions,
   required,
 }: {
   label: string;
   placeholder?: string;
   value: string;
   onChange: (val: string) => void;
+  suggestions: string[];
   required?: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const filtered = LOCATION_SUGGESTIONS.filter(
+  const filtered = suggestions.filter(
     (s) => s.toLowerCase().includes(value.toLowerCase()) && s.toLowerCase() !== value.toLowerCase()
   );
   const showDropdown = open && (value.length === 0 || filtered.length > 0);
@@ -52,11 +60,11 @@ function LocationInput({
         onFocus={() => setOpen(true)}
         onBlur={() => setTimeout(() => setOpen(false), 150)}
         onChange={(e) => onChange(e.target.value)}
-        className="w-full rounded-lg border border-border bg-card py-2.5 px-3 text-sm text-foreground placeholder:text-muted-foreground focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 transition-all"
+        className="w-full rounded-lg border border-border bg-card py-2 px-3 text-sm text-foreground placeholder:text-muted-foreground focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 transition-all"
       />
       {showDropdown && (
         <ul className="absolute z-30 mt-1 w-full rounded-xl border border-border bg-card shadow-lg overflow-hidden">
-          {(value.length === 0 ? LOCATION_SUGGESTIONS : filtered).map((s) => (
+          {(value.length === 0 ? suggestions : filtered).map((s) => (
             <li key={s}>
               <button
                 type="button"
@@ -158,7 +166,7 @@ export function RideForm({ rideId, initial }: RideFormProps) {
     intermediateStops: initial?.intermediateStops || "",
     tripType: initial?.tripType || "",
     flightNumber: initial?.flightNumber || "",
-    notes: initial?.notes || "",
+    notes: initial ? (initial.notes || "") : "None",
     status: initial?.status || "SCHEDULED",
     driverId: initial?.driverId || "",
     vehicleId: initial?.vehicleId || "",
@@ -427,18 +435,20 @@ export function RideForm({ rideId, initial }: RideFormProps) {
         <CardContent className="p-6 space-y-5">
           {/* Pickup & Destination */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <LocationInput
+            <SuggestionInput
               label="From Location (Pickup) *"
               placeholder="e.g. King Abdulaziz Airport Terminal 1, Jeddah"
               value={form.pickup}
               onChange={(val) => setForm({ ...form, pickup: val })}
+              suggestions={LOCATION_SUGGESTIONS}
               required
             />
-            <LocationInput
+            <SuggestionInput
               label="To Location (Destination) *"
               placeholder="e.g. Makkah Clock Tower Hotel, Makkah"
               value={form.destination}
               onChange={(val) => setForm({ ...form, destination: val })}
+              suggestions={LOCATION_SUGGESTIONS}
               required
             />
           </div>
@@ -458,11 +468,12 @@ export function RideForm({ rideId, initial }: RideFormProps) {
               value={form.time}
               onChange={(e) => setForm({ ...form, time: e.target.value })}
             />
-            <Input
+            <SuggestionInput
               label="Visa Type"
-              placeholder="e.g. Umrah, Tourism"
+              placeholder="e.g. Umrah Visa, Tourism Visa"
               value={form.tripType}
-              onChange={(e) => setForm({ ...form, tripType: e.target.value })}
+              onChange={(val) => setForm({ ...form, tripType: val })}
+              suggestions={VISA_TYPE_SUGGESTIONS}
             />
             <Input
               label="Flight Number (Optional)"

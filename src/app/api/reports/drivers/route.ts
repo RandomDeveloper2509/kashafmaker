@@ -28,6 +28,7 @@ export async function GET(request: NextRequest) {
 
   const [drivers, rides] = await Promise.all([
     prisma.driver.findMany({
+      where: { status: "ACTIVE" },
       select: {
         id: true,
         name: true,
