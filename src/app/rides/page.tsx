@@ -23,6 +23,7 @@ interface Ride {
   time: string;
   pickup: string;
   destination: string;
+  fare: number | null;
   status: string;
   driver: { name: string } | null;
   vehicle: { make: string; model: string; plateNumber: string } | null;
@@ -50,7 +51,7 @@ const statusDot = (status: string): "success" | "info" | "danger" | "warning" =>
 
 const PAGE_SIZE = 8;
 
-type SortKey = "rideNumber" | "date" | "route" | "driver" | "status" | "vehicle" | "pax" | "kashaf";
+type SortKey = "rideNumber" | "date" | "route" | "driver" | "status" | "vehicle" | "pax" | "fare" | "kashaf";
 type SortDir = "asc" | "desc";
 
 /** Extracts the short 4-digit Kashaf number from R-YYYYMMDD-XXXX */
@@ -123,6 +124,8 @@ export default function RidesPage() {
         }
         case "pax":
           return ((a._count?.passengers ?? 0) - (b._count?.passengers ?? 0)) * dir;
+        case "fare":
+          return ((a.fare ?? -1) - (b.fare ?? -1)) * dir;
         case "kashaf":
           return ((a.kashafDocuments.length > 0 ? 1 : 0) - (b.kashafDocuments.length > 0 ? 1 : 0)) * dir;
         default:
@@ -348,6 +351,11 @@ export default function RidesPage() {
                         Pax <SortIcon col="pax" />
                       </button>
                     </th>
+                    <th className="px-4 py-4 text-right whitespace-nowrap w-28">
+                      <button type="button" onClick={() => handleSort("fare")} className={thBtnClass}>
+                        Fare <SortIcon col="fare" />
+                      </button>
+                    </th>
                     <th className="px-4 py-4 text-left hidden sm:table-cell whitespace-nowrap w-40">
                       <button type="button" onClick={() => handleSort("kashaf")} className={thBtnClass}>
                         Kashaf Document <SortIcon col="kashaf" />
@@ -372,7 +380,10 @@ export default function RidesPage() {
                           </span>
                         </td>
                         <td className="px-4 py-3.5 text-xs text-muted-foreground whitespace-nowrap font-medium">
-                          {formatDate(ride.date)}
+                          <div>{formatDate(ride.date)}</div>
+                          {ride.time && ride.time !== "00:00" && (
+                            <div className="text-[11px] font-mono text-muted-foreground/80 mt-0.5">{ride.time}</div>
+                          )}
                         </td>
                         <td className="px-4 py-3.5">
                           <div className="flex items-center gap-1.5 text-xs text-foreground">
@@ -423,6 +434,15 @@ export default function RidesPage() {
                             <Users className="h-3 w-3 text-muted-foreground" />
                             {ride._count?.passengers ?? 0}
                           </div>
+                        </td>
+                        <td className="px-4 py-3.5 text-right whitespace-nowrap">
+                          {ride.fare != null ? (
+                            <span className="font-mono text-xs font-semibold text-foreground">
+                              {ride.fare.toLocaleString()} <span className="text-[10px] font-normal text-muted-foreground">SAR</span>
+                            </span>
+                          ) : (
+                            <span className="text-xs text-muted-foreground">—</span>
+                          )}
                         </td>
                         <td className="px-4 py-3.5 hidden sm:table-cell whitespace-nowrap">
                           {kashafDoc ? (

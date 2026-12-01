@@ -109,7 +109,7 @@ export async function POST(
         rideNumber: generateRideNumber(nextSeqId, ride.date),
         rideSeqId: nextSeqId,
         date: ride.date,
-        time: "00:00", // Default time since time field is removed
+        time: ride.time || "00:00",
         pickup: ride.pickup,
         destination: ride.destination,
         intermediateStops: ride.intermediateStops,

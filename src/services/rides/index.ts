@@ -61,7 +61,7 @@ export async function createRide(data: RideInput) {
       rideNumber,
       rideSeqId: nextSeqId,
       date: rideDate,
-      time: "00:00", // Default time since time field is removed
+      time: data.time || "00:00",
       pickup: data.pickup,
       destination: data.destination,
       intermediateStops: data.intermediateStops,
@@ -123,7 +123,7 @@ export async function updateRide(id: string, data: RideInput) {
     where: { id },
     data: {
       date: new Date(data.date),
-      time: "00:00", // Default time since time field is removed
+      time: data.time || "00:00",
       pickup: data.pickup,
       destination: data.destination,
       intermediateStops: data.intermediateStops,

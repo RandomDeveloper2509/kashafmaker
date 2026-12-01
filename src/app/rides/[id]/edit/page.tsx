@@ -53,6 +53,7 @@ export default function EditRidePage() {
 
   const data = ride as {
     date: string;
+    time?: string | null;
     pickup: string;
     destination: string;
     intermediateStops: string | null;
@@ -83,6 +84,7 @@ export default function EditRidePage() {
         rideId={id}
         initial={{
           date: data.date.slice(0, 10),
+          time: data.time || "",
           pickup: data.pickup,
           destination: data.destination,
           intermediateStops: data.intermediateStops || "",

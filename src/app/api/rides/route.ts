@@ -37,6 +37,7 @@ export async function GET(request: NextRequest) {
       time: true,
       pickup: true,
       destination: true,
+      fare: true,
       status: true,
       driver: { select: { name: true } },
       vehicle: { select: { make: true, model: true, plateNumber: true } },

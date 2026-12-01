@@ -20,6 +20,9 @@ import {
   FileUp,
   SlidersHorizontal,
   Zap,
+  ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
 } from "lucide-react";
 import {
   CheckCircleIcon,
@@ -83,6 +86,14 @@ function getGreeting() {
   if (hour < 17) return "Good afternoon";
   return "Good evening";
 }
+
+function shortRideNumber(rideNumber: string): string {
+  const parts = rideNumber.split("-");
+  return parts.length > 1 ? parts[parts.length - 1] : rideNumber;
+}
+
+type LiveSortKey = "status" | "rideNumber" | "driver" | "route" | "sources" | "readiness";
+type LiveSortDir = "asc" | "desc";
 
 const DEFAULT_DASHBOARD_DATA: DashboardData = {
   totalRides: 0,
@@ -260,6 +271,17 @@ export function DashboardContent({ initialData }: { initialData?: DashboardData 
   const [loading, setLoading] = useState(!initialData);
   const [isLive, setIsLive] = useState(true);
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
+  const [sortKey, setSortKey] = useState<LiveSortKey | null>(null);
+  const [sortDir, setSortDir] = useState<LiveSortDir>("asc");
+
+  const handleSort = (key: LiveSortKey) => {
+    if (sortKey === key) {
+      setSortDir((prev) => (prev === "asc" ? "desc" : "asc"));
+    } else {
+      setSortKey(key);
+      setSortDir("asc");
+    }
+  };
   const [selectedRide, setSelectedRide] = useState<TodayRide | null>(null);
   const [lastSynced, setLastSynced] = useState<Date | null>(null);
   const [newRowIds, setNewRowIds] = useState<Set<string>>(new Set());
@@ -318,9 +340,44 @@ export function DashboardContent({ initialData }: { initialData?: DashboardData 
   const current = data || DEFAULT_DASHBOARD_DATA;
 
   const filteredRides = useMemo(() => {
-    if (statusFilter === "ALL") return current.todayRidesList;
-    return current.todayRidesList.filter((r) => r.status === statusFilter);
-  }, [current.todayRidesList, statusFilter]);
+    const base =
+      statusFilter === "ALL"
+        ? current.todayRidesList
+        : current.todayRidesList.filter((r) => r.status === statusFilter);
+    if (!sortKey) return base;
+    const dir = sortDir === "asc" ? 1 : -1;
+    return [...base].sort((a, b) => {
+      switch (sortKey) {
+        case "status":
+          return a.status.localeCompare(b.status) * dir;
+        case "rideNumber": {
+          const sa = shortRideNumber(a.rideNumber);
+          const sb = shortRideNumber(b.rideNumber);
+          const na = Number(sa);
+          const nb = Number(sb);
+          if (!Number.isNaN(na) && !Number.isNaN(nb) && na !== nb) return (na - nb) * dir;
+          const cmp = sa.localeCompare(sb) * dir;
+          return cmp !== 0 ? cmp : (a.time || "").localeCompare(b.time || "") * dir;
+        }
+        case "driver":
+          return (a.driver?.name || "").localeCompare(b.driver?.name || "") * dir;
+        case "route": {
+          const ra = `${a.pickup} ${a.destination}`.toLowerCase();
+          const rb = `${b.pickup} ${b.destination}`.toLowerCase();
+          return ra.localeCompare(rb) * dir;
+        }
+        case "sources": {
+          const sa = (a._count?.passengers ?? 0) * 10 + (a.kashafDocuments.length > 0 ? 1 : 0);
+          const sb = (b._count?.passengers ?? 0) * 10 + (b.kashafDocuments.length > 0 ? 1 : 0);
+          return (sa - sb) * dir;
+        }
+        case "readiness":
+          return (getConfidence(a).score - getConfidence(b).score) * dir;
+        default:
+          return 0;
+      }
+    });
+  }, [current.todayRidesList, statusFilter, sortKey, sortDir]);
 
   const activeFilterLabel =
     STATUS_FILTERS.find((f) => f.value === statusFilter)?.label ?? "All statuses";
@@ -647,24 +704,35 @@ export function DashboardContent({ initialData }: { initialData?: DashboardData 
           <Table>
             <TableHeader>
               <TableRow className="hover:bg-transparent border-b border-border">
-                <TableHead className={cn(tableHeadClassName, "min-w-36 px-4")}>
-                  Status
-                </TableHead>
-                <TableHead className={cn(tableHeadClassName, "min-w-40 px-3")}>
-                  Ride ID
-                </TableHead>
-                <TableHead className={cn(tableHeadClassName, "min-w-36 px-3 hidden sm:table-cell")}>
-                  Driver
-                </TableHead>
-                <TableHead className={cn(tableHeadClassName, "min-w-48 px-3")}>
-                  Route
-                </TableHead>
-                <TableHead className={cn(tableHeadClassName, "hidden min-w-40 px-3 md:table-cell")}>
-                  Sources
-                </TableHead>
-                <TableHead className={cn(tableHeadClassName, "min-w-24 px-3")}>
-                  Readiness
-                </TableHead>
+                {(
+                  [
+                    { key: "status", label: "Status", className: "min-w-36 px-4" },
+                    { key: "rideNumber", label: "Ride ID", className: "min-w-32 px-3" },
+                    { key: "driver", label: "Driver", className: "min-w-36 px-3 hidden sm:table-cell" },
+                    { key: "route", label: "Route", className: "min-w-48 px-3" },
+                    { key: "sources", label: "Sources", className: "hidden min-w-40 px-3 md:table-cell" },
+                    { key: "readiness", label: "Readiness", className: "min-w-24 px-3" },
+                  ] as const
+                ).map((col) => (
+                  <TableHead key={col.key} className={cn(tableHeadClassName, col.className)}>
+                    <button
+                      type="button"
+                      onClick={() => handleSort(col.key)}
+                      className="group/th inline-flex items-center gap-1.5 font-medium text-muted-foreground hover:text-foreground transition-colors cursor-pointer select-none"
+                    >
+                      {col.label}
+                      {sortKey === col.key ? (
+                        sortDir === "asc" ? (
+                          <ArrowUp className="size-3.5 text-foreground" />
+                        ) : (
+                          <ArrowDown className="size-3.5 text-foreground" />
+                        )
+                      ) : (
+                        <ArrowUpDown className="size-3 opacity-40 group-hover/th:opacity-80" />
+                      )}
+                    </button>
+                  </TableHead>
+                ))}
                 <TableHead className={cn(tableHeadClassName, "px-4 text-right min-w-32")}>
                   Actions
                 </TableHead>
@@ -744,11 +812,14 @@ export function DashboardContent({ initialData }: { initialData?: DashboardData 
                       {/* Ride ID */}
                       <TableCell className="px-3 py-3">
                         <div className="flex flex-col gap-0.5">
-                          <span className="font-mono text-sm font-medium tracking-tight text-foreground">
-                            {ride.rideNumber}
+                          <span
+                            title={ride.rideNumber}
+                            className="font-mono text-sm font-semibold tracking-tight text-foreground"
+                          >
+                            {shortRideNumber(ride.rideNumber)}
                           </span>
                           <span className="text-xs text-muted-foreground">
-                            {ride.time || "—"}
+                            {ride.time && ride.time !== "00:00" ? ride.time : "—"}
                           </span>
                         </div>
                       </TableCell>

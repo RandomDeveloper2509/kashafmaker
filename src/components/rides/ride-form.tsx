@@ -105,6 +105,7 @@ interface RideFormProps {
   rideId?: string;
   initial?: {
     date: string;
+    time?: string;
     pickup: string;
     destination: string;
     intermediateStops: string;
@@ -151,6 +152,7 @@ export function RideForm({ rideId, initial }: RideFormProps) {
 
   const [form, setForm] = useState({
     date: initial?.date || new Date().toISOString().slice(0, 10),
+    time: initial?.time && initial.time !== "00:00" ? initial.time : "",
     pickup: initial?.pickup || "",
     destination: initial?.destination || "",
     intermediateStops: initial?.intermediateStops || "",
@@ -441,14 +443,20 @@ export function RideForm({ rideId, initial }: RideFormProps) {
             />
           </div>
 
-          {/* Date, Visa Type, Flight Number, Intermediate Stops */}
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+          {/* Date, Time, Visa Type, Flight Number, Intermediate Stops */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
             <Input
               label="Trip Date *"
               type="date"
               value={form.date}
               onChange={(e) => setForm({ ...form, date: e.target.value })}
               required
+            />
+            <Input
+              label="Trip Time"
+              type="time"
+              value={form.time}
+              onChange={(e) => setForm({ ...form, time: e.target.value })}
             />
             <Input
               label="Visa Type"
@@ -566,15 +574,32 @@ export function RideForm({ rideId, initial }: RideFormProps) {
             </div>
           </div>
 
-          {/* Notes */}
-          <div className="pt-2">
-            <Textarea
-              label="Ride Notes / Special Instructions"
-              placeholder="Add flight numbers, group leaders, or driver coordination notes..."
-              value={form.notes}
-              onChange={(e) => setForm({ ...form, notes: e.target.value })}
-              rows={2}
-            />
+          {/* Notes & Status (when editing) */}
+          <div className={rideId ? "grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2" : "pt-2"}>
+            <div className={rideId ? "sm:col-span-2" : ""}>
+              <Textarea
+                label="Ride Notes / Special Instructions"
+                placeholder="Add flight numbers, group leaders, or driver coordination notes..."
+                value={form.notes}
+                onChange={(e) => setForm({ ...form, notes: e.target.value })}
+                rows={2}
+              />
+            </div>
+            {rideId && (
+              <div>
+                <Select
+                  label="Ride Status"
+                  value={form.status}
+                  onChange={(e) => setForm({ ...form, status: e.target.value })}
+                  options={[
+                    ...(form.status === "SCHEDULED" ? [{ value: "SCHEDULED", label: "Scheduled (Pending)" }] : []),
+                    { value: "IN_PROGRESS", label: "In Progress" },
+                    { value: "COMPLETED", label: "Completed" },
+                    { value: "CANCELLED", label: "Cancelled" },
+                  ]}
+                />
+              </div>
+            )}
           </div>
         </CardContent>
       </Card>

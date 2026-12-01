@@ -194,7 +194,7 @@ export default function RideDetailPage() {
       {/* PAGE HEADER */}
       <PageHeader
         title={`Ride ${ride.rideNumber}`}
-        description={`${formatDate(ride.date)} • ${ride.pickup} → ${ride.destination}`}
+        description={`${formatDate(ride.date)}${ride.time && ride.time !== "00:00" ? ` • ${ride.time}` : ""} • ${ride.pickup} → ${ride.destination}`}
         action={
           <div className="flex flex-wrap items-center gap-2">
             <Link
@@ -591,8 +591,8 @@ export default function RideDetailPage() {
                 Ride Actions
               </CardTitle>
             </CardHeader>
-            <CardContent className="p-6 space-y-3">
-              {isPendingApproval ? (
+            <CardContent className="p-6 space-y-4">
+              {isPendingApproval && (
                 <Button
                   onClick={handleApproveRide}
                   disabled={updatingStatus}
@@ -600,31 +600,37 @@ export default function RideDetailPage() {
                 >
                   <CheckCircle className="h-4 w-4 mr-2" /> Approve Ride
                 </Button>
-              ) : (
-                <>
-                  {ride.status !== "COMPLETED" && ride.status !== "CANCELLED" && (
-                    <Button
-                      variant="outline"
-                      className="w-full border-border text-foreground hover:bg-muted/50 py-3"
-                      onClick={() => handleStatusChange("COMPLETED")}
-                      disabled={updatingStatus}
-                    >
-                      <CheckCircle className="h-4 w-4 mr-2 text-emerald-600" /> Mark as Completed
-                    </Button>
-                  )}
-                </>
               )}
 
-              {ride.status !== "CANCELLED" && (
-                <Button
-                  variant="outline"
-                  className="w-full border-red-200 text-red-600 hover:bg-red-50 hover:border-red-300 py-3"
-                  onClick={() => setCancelRideConfirm(true)}
+              <div>
+                <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-1.5">
+                  Ride Status
+                </label>
+                <select
+                  value={ride.status}
                   disabled={updatingStatus}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    if (next === ride.status) return;
+                    if (next === "CANCELLED") {
+                      setCancelRideConfirm(true);
+                    } else {
+                      handleStatusChange(next);
+                    }
+                  }}
+                  className="w-full rounded-lg border border-border bg-card py-2.5 px-3 text-sm font-medium text-foreground focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 transition-all disabled:opacity-60"
                 >
-                  <XCircle className="h-4 w-4 mr-2" /> Cancel Ride
-                </Button>
-              )}
+                  {ride.status === "SCHEDULED" && (
+                    <option value="SCHEDULED">Scheduled (Pending Approval)</option>
+                  )}
+                  <option value="IN_PROGRESS">In Progress</option>
+                  <option value="COMPLETED">Completed</option>
+                  <option value="CANCELLED">Cancelled</option>
+                </select>
+                <p className="mt-1.5 text-[11px] text-muted-foreground">
+                  Switch status anytime (e.g., move back to In Progress if marked by mistake).
+                </p>
+              </div>
             </CardContent>
           </Card>
         </div>

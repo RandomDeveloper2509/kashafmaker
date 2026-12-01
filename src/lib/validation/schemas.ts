@@ -59,6 +59,7 @@ export const passengerSchema = z.object({
 
 export const rideSchema = z.object({
   date: z.string().min(1, "Date is required"),
+  time: z.string().optional().default("00:00"),
   pickup: z.string().min(1, "Pickup location is required"),
   destination: z.string().min(1, "Destination is required"),
   intermediateStops: z.string().optional(),

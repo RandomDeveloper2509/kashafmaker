@@ -34,6 +34,11 @@ import {
   ArrowUpRight,
   ArrowRight,
   FileSpreadsheet,
+  Wallet,
+  UserCheck,
+  ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
 } from "lucide-react";
 import {
   CheckCircleIcon,
@@ -65,6 +70,41 @@ interface DashboardStats {
     _count: { passengers: number };
   }>;
 }
+
+interface DriverReportRow {
+  driverId: string;
+  name: string;
+  phone: string | null;
+  status: string;
+  totalRides: number;
+  completedRides: number;
+  inProgressRides: number;
+  scheduledRides: number;
+  cancelledRides: number;
+  totalPassengers: number;
+  totalFare: number;
+  completedFare: number;
+}
+
+interface DriverReportData {
+  drivers: DriverReportRow[];
+  totals: {
+    totalDrivers: number;
+    totalRides: number;
+    completedRides: number;
+    inProgressRides: number;
+    scheduledRides: number;
+    cancelledRides: number;
+    totalPassengers: number;
+    totalFare: number;
+    completedFare: number;
+    unassignedRides: number;
+    unassignedFare: number;
+  };
+}
+
+type ReportTab = "operations" | "drivers";
+type DriverSortKey = "name" | "totalRides" | "completedRides" | "totalPassengers" | "totalFare";
 
 const tableHeadClassName =
   "h-12.5 bg-zinc-50 text-sm font-medium tracking-tight text-muted-foreground dark:bg-card";
@@ -192,8 +232,14 @@ function DonutChart({
 }
 
 export default function ReportsPage() {
+  const [reportTab, setReportTab] = useState<ReportTab>("operations");
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [loading, setLoading] = useState(true);
+  const [driverReport, setDriverReport] = useState<DriverReportData | null>(null);
+  const [driverLoading, setDriverLoading] = useState(false);
+  const [driverAllTime, setDriverAllTime] = useState(true);
+  const [driverSortKey, setDriverSortKey] = useState<DriverSortKey>("totalFare");
+  const [driverSortDir, setDriverSortDir] = useState<"asc" | "desc">("desc");
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [exporting, setExporting] = useState(false);
 
@@ -221,6 +267,47 @@ export default function ReportsPage() {
       });
     return () => { active = false; };
   }, []);
+
+  useEffect(() => {
+    if (reportTab !== "drivers") return;
+    let active = true;
+    setDriverLoading(true);
+    const params = new URLSearchParams();
+    if (!driverAllTime && startDate && endDate) {
+      params.set("startDate", startDate);
+      params.set("endDate", endDate);
+    }
+    fetch(`/api/reports/drivers?${params}`, { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (active && data && Array.isArray(data.drivers)) {
+          setDriverReport(data);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setDriverLoading(false);
+      });
+    return () => { active = false; };
+  }, [reportTab, driverAllTime, startDate, endDate]);
+
+  const handleDriverSort = (key: DriverSortKey) => {
+    if (driverSortKey === key) {
+      setDriverSortDir((prev) => (prev === "asc" ? "desc" : "asc"));
+    } else {
+      setDriverSortKey(key);
+      setDriverSortDir(key === "name" ? "asc" : "desc");
+    }
+  };
+
+  const sortedDriverRows = useMemo(() => {
+    const rows = driverReport?.drivers ?? [];
+    const dir = driverSortDir === "asc" ? 1 : -1;
+    return [...rows].sort((a, b) => {
+      if (driverSortKey === "name") return a.name.localeCompare(b.name) * dir;
+      return (a[driverSortKey] - b[driverSortKey]) * dir;
+    });
+  }, [driverReport, driverSortKey, driverSortDir]);
 
   const rides = stats?.todayRidesList ?? [];
 
@@ -305,17 +392,59 @@ export default function ReportsPage() {
       <div className="flex flex-col gap-9">
         {/* Page Header */}
         <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
-          <div className="flex flex-col gap-1">
+          <div className="flex flex-col gap-2">
+            <div className="inline-flex w-fit items-center rounded-lg border border-border bg-muted/60 p-1">
+              <button
+                type="button"
+                onClick={() => setReportTab("operations")}
+                className={cn(
+                  "rounded-md px-3 py-1.5 text-xs font-medium transition-all cursor-pointer",
+                  reportTab === "operations"
+                    ? "bg-background text-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                Operations Report
+              </button>
+              <button
+                type="button"
+                onClick={() => setReportTab("drivers")}
+                className={cn(
+                  "rounded-md px-3 py-1.5 text-xs font-medium transition-all cursor-pointer",
+                  reportTab === "drivers"
+                    ? "bg-background text-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                Drivers Report
+              </button>
+            </div>
             <h1 className="font-serif text-3xl leading-snug tracking-tight text-foreground">
-              Operations Report
+              {reportTab === "operations" ? "Operations Report" : "Drivers Report"}
             </h1>
             <p className="text-base text-muted-foreground">
-              Fleet performance, ride analytics, and Kashaf coverage at a glance
+              {reportTab === "operations"
+                ? "Fleet performance, ride analytics, and Kashaf coverage at a glance"
+                : "Individual driver ride counts, passenger totals, and pickup fare breakdown"}
             </p>
           </div>
 
-          {/* Excel Export */}
+          {/* Date Range & Excel Export */}
           <div className="flex flex-wrap items-end gap-2.5">
+            {reportTab === "drivers" && (
+              <button
+                type="button"
+                onClick={() => setDriverAllTime((prev) => !prev)}
+                className={cn(
+                  "h-8.5 rounded-lg border px-3 text-xs font-medium transition-colors cursor-pointer",
+                  driverAllTime
+                    ? "border-foreground bg-foreground text-background"
+                    : "border-input bg-background text-muted-foreground hover:text-foreground"
+                )}
+              >
+                {driverAllTime ? "All Time" : "Date Range"}
+              </button>
+            )}
             <div className="flex flex-col gap-1">
               <label className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
                 From
@@ -324,7 +453,10 @@ export default function ReportsPage() {
                 type="date"
                 value={startDate}
                 max={endDate}
-                onChange={(e) => setStartDate(e.target.value)}
+                onChange={(e) => {
+                  setStartDate(e.target.value);
+                  if (reportTab === "drivers") setDriverAllTime(false);
+                }}
                 className="h-8.5 rounded-lg border border-input bg-background px-3 text-sm text-foreground shadow-xs outline-none focus:border-ring focus:ring-[3px] focus:ring-ring/50"
               />
             </div>
@@ -337,7 +469,10 @@ export default function ReportsPage() {
                 value={endDate}
                 min={startDate}
                 max={today}
-                onChange={(e) => setEndDate(e.target.value)}
+                onChange={(e) => {
+                  setEndDate(e.target.value);
+                  if (reportTab === "drivers") setDriverAllTime(false);
+                }}
                 className="h-8.5 rounded-lg border border-input bg-background px-3 text-sm text-foreground shadow-xs outline-none focus:border-ring focus:ring-[3px] focus:ring-ring/50"
               />
             </div>
@@ -356,6 +491,244 @@ export default function ReportsPage() {
             </Button>
           </div>
         </div>
+
+        {reportTab === "drivers" ? (
+          <>
+            {/* Drivers Summary KPI Cards */}
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              {[
+                {
+                  label: "Total Drivers",
+                  value: driverReport?.totals.totalDrivers ?? 0,
+                  icon: Users,
+                  sub: `${driverReport?.drivers.filter((d) => d.totalRides > 0).length ?? 0} with assigned rides`,
+                },
+                {
+                  label: "Assigned Rides",
+                  value: driverReport?.totals.totalRides ?? 0,
+                  icon: Car,
+                  sub: `${driverReport?.totals.completedRides ?? 0} completed • ${driverReport?.totals.inProgressRides ?? 0} active`,
+                },
+                {
+                  label: "Passengers Carried",
+                  value: driverReport?.totals.totalPassengers ?? 0,
+                  icon: UserCheck,
+                  sub: `Across all assigned rides`,
+                },
+                {
+                  label: "Total Pickup Fare",
+                  value: `${(driverReport?.totals.totalFare ?? 0).toLocaleString()} SAR`,
+                  icon: Wallet,
+                  sub: `${(driverReport?.totals.completedFare ?? 0).toLocaleString()} SAR completed`,
+                },
+              ].map((card) => {
+                const Icon = card.icon;
+                return (
+                  <div
+                    key={card.label}
+                    className="flex h-36 flex-col justify-between rounded-xl border border-border bg-zinc-50 p-4 dark:bg-card"
+                  >
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <Icon className="size-4.5 text-muted-foreground" />
+                        <span className="text-sm font-medium tracking-tight text-foreground">
+                          {card.label}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="flex flex-col gap-1.5">
+                      <p className="text-3xl font-medium leading-none tracking-tight text-foreground">
+                        {driverLoading ? (
+                          <span className="inline-block h-8 w-24 animate-pulse rounded bg-muted" />
+                        ) : (
+                          card.value
+                        )}
+                      </p>
+                      <span className="text-xs text-muted-foreground">{card.sub}</span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Individual Driver Breakdown + Grand Total */}
+            <section className="flex flex-col gap-4">
+              <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
+                <div>
+                  <h2 className="text-lg font-medium tracking-tight text-foreground">
+                    Driver Fare &amp; Ride Breakdown
+                  </h2>
+                  <p className="text-sm text-muted-foreground">
+                    {driverAllTime
+                      ? "All-time rides and pickup fare per assigned driver (excluding cancelled rides from fare)"
+                      : `Showing rides from ${startDate} to ${endDate}`}
+                  </p>
+                </div>
+                {(driverReport?.totals.unassignedRides ?? 0) > 0 && (
+                  <span className="text-xs text-muted-foreground">
+                    Unassigned rides: {driverReport?.totals.unassignedRides} ({(driverReport?.totals.unassignedFare ?? 0).toLocaleString()} SAR)
+                  </span>
+                )}
+              </div>
+
+              <div className="overflow-hidden rounded-xl border border-border bg-background shadow-xs dark:bg-card">
+                <Table>
+                  <TableHeader>
+                    <TableRow className="border-b border-border hover:bg-transparent">
+                      {(
+                        [
+                          { key: "name", label: "Driver", align: "text-left" },
+                          { key: "totalRides", label: "Total Rides", align: "text-center" },
+                          { key: "completedRides", label: "Completed", align: "text-center" },
+                        ] as const
+                      ).map((col) => (
+                        <TableHead key={col.key} className={cn(tableHeadClassName, "px-4", col.align)}>
+                          <button
+                            type="button"
+                            onClick={() => handleDriverSort(col.key)}
+                            className="inline-flex items-center gap-1 font-medium text-muted-foreground hover:text-foreground cursor-pointer"
+                          >
+                            {col.label}
+                            {driverSortKey === col.key ? (
+                              driverSortDir === "asc" ? (
+                                <ArrowUp className="size-3.5 text-foreground" />
+                              ) : (
+                                <ArrowDown className="size-3.5 text-foreground" />
+                              )
+                            ) : (
+                              <ArrowUpDown className="size-3 opacity-40" />
+                            )}
+                          </button>
+                        </TableHead>
+                      ))}
+                      <TableHead className={cn(tableHeadClassName, "px-3 text-center hidden md:table-cell")}>
+                        Active / Sched.
+                      </TableHead>
+                      <TableHead className={cn(tableHeadClassName, "px-3 text-center")}>
+                        <button
+                          type="button"
+                          onClick={() => handleDriverSort("totalPassengers")}
+                          className="inline-flex items-center gap-1 font-medium text-muted-foreground hover:text-foreground cursor-pointer"
+                        >
+                          Passengers
+                          {driverSortKey === "totalPassengers" ? (
+                            driverSortDir === "asc" ? (
+                              <ArrowUp className="size-3.5 text-foreground" />
+                            ) : (
+                              <ArrowDown className="size-3.5 text-foreground" />
+                            )
+                          ) : (
+                            <ArrowUpDown className="size-3 opacity-40" />
+                          )}
+                        </button>
+                      </TableHead>
+                      <TableHead className={cn(tableHeadClassName, "px-4 text-right")}>
+                        <button
+                          type="button"
+                          onClick={() => handleDriverSort("totalFare")}
+                          className="inline-flex items-center gap-1 font-medium text-muted-foreground hover:text-foreground cursor-pointer"
+                        >
+                          Total Fare
+                          {driverSortKey === "totalFare" ? (
+                            driverSortDir === "asc" ? (
+                              <ArrowUp className="size-3.5 text-foreground" />
+                            ) : (
+                              <ArrowDown className="size-3.5 text-foreground" />
+                            )
+                          ) : (
+                            <ArrowUpDown className="size-3 opacity-40" />
+                          )}
+                        </button>
+                      </TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {driverLoading ? (
+                      <TableRow>
+                        <TableCell colSpan={6} className="h-32 text-center">
+                          <SpinnerGapIcon className="mx-auto size-6 animate-spin text-muted-foreground" />
+                        </TableCell>
+                      </TableRow>
+                    ) : sortedDriverRows.length === 0 ? (
+                      <TableRow>
+                        <TableCell colSpan={6} className="h-32 text-center text-sm text-muted-foreground">
+                          No drivers found.
+                        </TableCell>
+                      </TableRow>
+                    ) : (
+                      <>
+                        {sortedDriverRows.map((row) => (
+                          <TableRow key={row.driverId} className="h-15 border-b border-border/60 hover:bg-muted/40">
+                            <TableCell className="px-4 py-3">
+                              <Link href={`/drivers/${row.driverId}`} className="flex items-center gap-2.5 group">
+                                <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-indigo-100 text-xs font-bold text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
+                                  {row.name.charAt(0).toUpperCase()}
+                                </div>
+                                <div>
+                                  <p className="text-sm font-medium text-foreground group-hover:underline">
+                                    {row.name}
+                                  </p>
+                                  <p className="text-xs text-muted-foreground">
+                                    {row.phone || "No phone"}
+                                  </p>
+                                </div>
+                              </Link>
+                            </TableCell>
+                            <TableCell className="px-4 py-3 text-center font-mono text-sm font-semibold text-foreground">
+                              {row.totalRides}
+                            </TableCell>
+                            <TableCell className="px-4 py-3 text-center font-mono text-sm text-(--status-completed)">
+                              {row.completedRides}
+                            </TableCell>
+                            <TableCell className="px-3 py-3 text-center text-xs text-muted-foreground hidden md:table-cell">
+                              {row.inProgressRides} active • {row.scheduledRides} sched
+                              {row.cancelledRides > 0 ? ` • ${row.cancelledRides} canc` : ""}
+                            </TableCell>
+                            <TableCell className="px-3 py-3 text-center font-mono text-sm text-foreground">
+                              {row.totalPassengers}
+                            </TableCell>
+                            <TableCell className="px-4 py-3 text-right">
+                              <div className="font-mono text-sm font-semibold text-foreground">
+                                {row.totalFare.toLocaleString()} <span className="text-xs font-normal text-muted-foreground">SAR</span>
+                              </div>
+                              {row.totalRides > 0 && (
+                                <div className="text-[11px] text-muted-foreground">
+                                  avg {Math.round(row.totalFare / row.totalRides).toLocaleString()} SAR/ride
+                                </div>
+                              )}
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                        {/* Grand Total Row */}
+                        <TableRow className="h-14 bg-zinc-50/90 font-semibold dark:bg-muted/30">
+                          <TableCell className="px-4 py-3 text-sm font-semibold text-foreground">
+                            Total ({driverReport?.totals.totalDrivers ?? 0} Drivers)
+                          </TableCell>
+                          <TableCell className="px-4 py-3 text-center font-mono text-sm font-bold text-foreground">
+                            {driverReport?.totals.totalRides ?? 0}
+                          </TableCell>
+                          <TableCell className="px-4 py-3 text-center font-mono text-sm font-bold text-(--status-completed)">
+                            {driverReport?.totals.completedRides ?? 0}
+                          </TableCell>
+                          <TableCell className="px-3 py-3 text-center text-xs text-muted-foreground hidden md:table-cell">
+                            {driverReport?.totals.inProgressRides ?? 0} active • {driverReport?.totals.scheduledRides ?? 0} sched
+                          </TableCell>
+                          <TableCell className="px-3 py-3 text-center font-mono text-sm font-bold text-foreground">
+                            {driverReport?.totals.totalPassengers ?? 0}
+                          </TableCell>
+                          <TableCell className="px-4 py-3 text-right font-mono text-base font-bold text-foreground">
+                            {(driverReport?.totals.totalFare ?? 0).toLocaleString()} <span className="text-xs font-medium text-muted-foreground">SAR</span>
+                          </TableCell>
+                        </TableRow>
+                      </>
+                    )}
+                  </TableBody>
+                </Table>
+              </div>
+            </section>
+          </>
+        ) : (
+          <>
 
         {/* KPI Metric Cards */}
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -692,6 +1065,8 @@ export default function ReportsPage() {
             download a full ride log for any date range.
           </p>
         </div>
+          </>
+        )}
       </div>
     </AppLayout>
   );
