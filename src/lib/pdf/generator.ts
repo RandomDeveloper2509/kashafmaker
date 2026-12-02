@@ -226,7 +226,9 @@ function wrapToFit(
 
   let size = fontSize;
   let lines = wrapTextToLines(text, font, size, maxWidth, maxLines);
-  while (size > 7 && !wrappedIncludesAll(text, lines)) {
+  const fitsWidth = (ls: string[], s: number) =>
+    !maxWidth || maxWidth <= 0 || ls.every((l) => font.widthOfTextAtSize(l, s) <= maxWidth);
+  while (size > 7 && (!wrappedIncludesAll(text, lines) || !fitsWidth(lines, size))) {
     size -= 0.25;
     lines = wrapTextToLines(text, font, size, maxWidth, maxLines);
   }

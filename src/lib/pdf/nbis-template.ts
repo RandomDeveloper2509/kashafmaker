@@ -37,7 +37,7 @@ export function getNbisKashafFieldConfig(): TemplateFieldConfig {
       field("p2-driver", "driver_name", 2, 251, 158, 120, { fontSize: 10.5, pdfBaseline: 620, wrapLines: 2, height: 28, align: "center" }),
       field("p2-plate", "plate_number", 2, 390, 158, 72, { fontSize: 10.5, pdfBaseline: 620, align: "center" }),
       field("p2-vehicle", "vehicle_display", 2, 484, 158, 90, { fontSize: 10.5, pdfBaseline: 620, align: "center" }),
-      field("p2-notes", "notes", 2, 36, 238, 204, { fontSize: 10.5, pdfBaseline: 540, align: "center" }),
+      field("p2-notes", "notes", 2, 30, 238, 218, { fontSize: 10.5, pdfBaseline: 540, wrapLines: 2, height: 28, align: "center" }),
       field("p2-visa", "trip_type", 2, 262, 238, 86, { fontSize: 10.5, pdfBaseline: 540, align: "center" }),
       field("p2-flight", "flight_number", 2, 368, 238, 92, { fontSize: 10.5, pdfBaseline: 540, align: "center" }),
       field("p2-date", "datetime", 2, 482, 238, 92, { fontSize: 10.5, pdfBaseline: 540, align: "center" }),
