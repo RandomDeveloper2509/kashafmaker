@@ -160,7 +160,12 @@ export async function updateRide(id: string, data: RideInput) {
   return ride;
 }
 
-export async function generateKashafForRide(rideId: string, templateId?: string, preparedBy?: string) {
+export async function generateKashafForRide(
+  rideId: string,
+  templateId?: string,
+  preparedBy?: string,
+  replaceDocumentId?: string
+) {
   const ride = await prisma.ride.findUnique({
     where: { id: rideId },
     include: {
@@ -329,6 +334,38 @@ export async function generateKashafForRide(rideId: string, templateId?: string,
     generatedAt: new Date().toISOString(),
   };
 
+  const pdfBase64 = Buffer.from(pdfBytes).toString("base64");
+
+  if (replaceDocumentId) {
+    const updated = await prisma.kashafDocument.update({
+      where: { id: replaceDocumentId },
+      data: {
+        templateId: template.id,
+        filePath,
+        status: "GENERATED",
+        snapshot: snapshot as Prisma.InputJsonValue,
+        passengerCount: passengers.length,
+        pdfData: pdfBase64,
+      },
+      include: { ride: true, template: true },
+    });
+
+    await prisma.auditLog.create({
+      data: {
+        action: "REGENERATE_KASHAF_ON_EDIT",
+        entityType: "KashafDocument",
+        entityId: updated.id,
+        details: {
+          rideId: ride.id,
+          documentNumber: updated.documentNumber,
+          templateId: template.id,
+        },
+      },
+    });
+
+    return updated;
+  }
+
   const document = await prisma.kashafDocument.create({
     data: {
       documentNumber,
@@ -338,7 +375,7 @@ export async function generateKashafForRide(rideId: string, templateId?: string,
       status: "GENERATED",
       snapshot: snapshot as Prisma.InputJsonValue,
       passengerCount: passengers.length,
-      pdfData: Buffer.from(pdfBytes).toString('base64'), // Store PDF bytes in database
+      pdfData: pdfBase64, // Store PDF bytes in database
     },
     include: { ride: true, template: true },
   });

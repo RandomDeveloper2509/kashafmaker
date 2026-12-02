@@ -44,6 +44,28 @@ export async function PUT(
     const body = await request.json();
     const data = rideSchema.parse(body);
     const ride = await updateRide(id, data);
+
+    // If this ride already has a generated Kashaf PDF, refresh it in place automatically
+    if (ride.status !== "CANCELLED" && ride.status !== "SCHEDULED") {
+      const latestDoc = await prisma.kashafDocument.findFirst({
+        where: { rideId: id },
+        orderBy: { createdAt: "desc" },
+        select: { id: true, templateId: true },
+      });
+      if (latestDoc) {
+        try {
+          await generateKashafForRide(
+            id,
+            latestDoc.templateId,
+            session.user.name || undefined,
+            latestDoc.id
+          );
+        } catch (err) {
+          console.error("Auto-refresh Kashaf on ride edit failed:", err);
+        }
+      }
+    }
+
     return NextResponse.json(ride);
   } catch (error) {
     const message = error instanceof Error ? error.message : "Failed to update ride";
