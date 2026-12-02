@@ -33,6 +33,18 @@ function containsArabic(text: string): boolean {
   return /[\u0600-\u06FF]/.test(text);
 }
 
+/** Normalizes Unicode dashes, quotes, and non-WinAnsi chars so standard PDF fonts never throw. */
+function sanitizeForWinAnsi(text: string): string {
+  return text
+    .replace(/[\u2010\u2011\u2012\u2013\u2014\u2015\u2212]/g, "-")
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u201C\u201D]/g, '"')
+    .replace(/[\u00A0\u2000-\u200B\u202F\u205F\u3000]/g, " ")
+    .replace(/\u2026/g, "...")
+    .replace(/\u2022/g, "*")
+    .replace(/[^\x20-\x7E\u00A0-\u00FF]/g, " ");
+}
+
 const fontBytesCache = new Map<string, Buffer>();
 
 async function readFontBytes(fontFileName: string): Promise<Buffer | null> {
@@ -345,9 +357,10 @@ async function drawTextField(
   if (!text) return;
 
   const arabic = field.direction === "rtl" || containsArabic(text);
+  const safeText = arabic ? text : sanitizeForWinAnsi(text);
   const font = await loadFont(pdfDoc, field.fontFamily, field.bold, arabic);
   const maxLines = field.wrapLines && field.wrapLines > 1 ? field.wrapLines : 1;
-  const wrapped = wrapToFit(text, font, field.fontSize, field.width, maxLines);
+  const wrapped = wrapToFit(safeText, font, field.fontSize, field.width, maxLines);
   const fontSize = wrapped.size;
   const pageHeight = page.getHeight();
   const baseLineY = field.pdfBaseline ?? pageHeight - field.y - fontSize;
@@ -459,7 +472,8 @@ async function drawPassengerTable(
 
     for (const [colX, value, maxWidth, maxLines] of cells) {
       if (colX === undefined || !value) continue;
-      const wrapped = wrapToFit(value, font, fontSize, maxWidth ?? 0, maxLines);
+      const safeValue = containsArabic(value) ? value : sanitizeForWinAnsi(value);
+      const wrapped = wrapToFit(safeValue, font, fontSize, maxWidth ?? 0, maxLines);
       const lineGap = Math.min(wrapped.size * 1.05, 9.2);
       const boxWidth = maxWidth ?? 0;
       try {
