@@ -313,8 +313,11 @@ export async function generateKashafForRide(
   });
   let documentNumber = baseName;
   for (let n = 2; n < 50; n++) {
-    const taken = await prisma.kashafDocument.findUnique({ where: { documentNumber } });
-    if (!taken) break;
+    const taken = await prisma.kashafDocument.findUnique({
+      where: { documentNumber },
+      select: { id: true },
+    });
+    if (!taken || (replaceDocumentId && taken.id === replaceDocumentId)) break;
     documentNumber = `${baseName} (${n})`;
   }
   const filePath = await saveFile("documents", Buffer.from(pdfBytes), `${documentNumber}.pdf`);
@@ -340,6 +343,7 @@ export async function generateKashafForRide(
     const updated = await prisma.kashafDocument.update({
       where: { id: replaceDocumentId },
       data: {
+        documentNumber,
         templateId: template.id,
         filePath,
         status: "GENERATED",
