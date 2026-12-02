@@ -111,7 +111,7 @@ async function servePdf(id: string, download: boolean) {
     headers: {
       "Content-Type": "application/pdf",
       "Content-Disposition": pdfContentDisposition(filename, download),
-      "Cache-Control": "private, max-age=3600",
+      "Cache-Control": "no-store, no-cache, must-revalidate",
     },
   });
 }

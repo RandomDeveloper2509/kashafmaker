@@ -102,7 +102,17 @@ export async function POST(
 
   if (action === "generate-kashaf") {
     try {
-      const document = await generateKashafForRide(id, body.templateId, session.user.name || undefined);
+      const latestDoc = await prisma.kashafDocument.findFirst({
+        where: { rideId: id },
+        orderBy: { createdAt: "desc" },
+        select: { id: true },
+      });
+      const document = await generateKashafForRide(
+        id,
+        body.templateId,
+        session.user.name || undefined,
+        latestDoc?.id
+      );
       return NextResponse.json(document, { status: 201 });
     } catch (error) {
       const message = error instanceof Error ? error.message : "Failed to generate Kashaf";
