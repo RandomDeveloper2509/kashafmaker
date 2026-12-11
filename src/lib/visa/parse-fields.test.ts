@@ -353,4 +353,44 @@ describe("parseVisaFields", () => {
     expect(result.fields.fullName.status).toBe("missing");
     expect(result.nationality).toBe("United Kingdom");
   });
+
+  it("uses Iqamah number in passportNumber field when scanning an Iqamah without passport number", () => {
+    const text = `
+      Resident Identity - هوية مقيم
+      Name: TARIQ MAHMOOD
+      Nationality: Pakistan
+      Iqama No: 2456789012
+    `;
+    const result = parseVisaFields({ text });
+    expect(result.fullName).toBe("TARIQ MAHMOOD");
+    expect(result.nationality).toBe("Pakistan");
+    expect(result.passportNumber).toBe("2456789012");
+    expect(result.visaType).toBe("Work");
+  });
+
+  it("extracts Arabic-digit Iqamah number into passportNumber when no passport is present", () => {
+    const text = `
+      هوية مقيم
+      الاسم: KHALID AHMED
+      الجنسية: مصر
+      رقم الإقامة: ٢٤٩٨٧٦٥٤٣٢
+    `;
+    const result = parseVisaFields({ text });
+    expect(result.fullName).toBe("KHALID AHMED");
+    expect(result.nationality).toBe("Egypt");
+    expect(result.passportNumber).toBe("2498765432");
+    expect(result.visaType).toBe("Work");
+  });
+
+  it("prefers Passport No. over Iqama/ID No. when both are present", () => {
+    const text = `
+      Name: TARIQ MAHMOOD
+      Passport No: AB1234567
+      Iqama No: 2456789012
+      Nationality: Pakistan
+      Type Of Visa: Work
+    `;
+    const result = parseVisaFields({ text });
+    expect(result.passportNumber).toBe("AB1234567");
+  });
 });

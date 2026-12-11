@@ -15,7 +15,7 @@ import type { PassengerVisaFields } from "@/lib/visa/apply-fields";
 
 const FIELD_META: Array<{ key: VisaFieldKey; label: string }> = [
   { key: "fullName", label: "Full Name" },
-  { key: "passportNumber", label: "Passport Number" },
+  { key: "passportNumber", label: "Passport / Iqamah Number" },
   { key: "nationality", label: "Nationality" },
 ];
 
@@ -103,7 +103,7 @@ export function VisaImportButton({
     return payload as VisaExtractionResult;
   };
 
-  const scanOne = async (idx: number, file: File) => {
+  const scanOne = async (idx: number, file: File): Promise<VisaExtractionResult | null> => {
     const controller = new AbortController();
     const signal = controller.signal;
 
@@ -143,6 +143,7 @@ export function VisaImportButton({
           i === idx ? { ...s, status: "done", result: payload, draft, abortController: undefined } : s
         )
       );
+      return payload;
     } catch (err) {
       clearTimeout(hardTimeout);
       if ((err as Error)?.name === "AbortError") {
@@ -154,7 +155,7 @@ export function VisaImportButton({
               : s
           )
         );
-        return;
+        return null;
       }
       setScans((prev) =>
         prev.map((s, i) =>
@@ -163,16 +164,78 @@ export function VisaImportButton({
             : s
         )
       );
+      return null;
     }
   };
 
-  const handleFiles = (files: File[]) => {
+  const splitMultiPagePdfs = async (files: File[]): Promise<File[]> => {
+    const expanded: File[] = [];
+    for (const file of files) {
+      const isPdf = file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
+      if (!isPdf) {
+        expanded.push(file);
+        continue;
+      }
+
+      const baseName = file.name.replace(/\.pdf$/i, "");
+      try {
+        const { PDFDocument } = await import("pdf-lib");
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        const srcDoc = await PDFDocument.load(bytes, {
+          ignoreEncryption: true,
+          throwOnInvalidObject: false,
+          updateMetadata: false,
+        });
+        const pageCount = srcDoc.getPageCount();
+        if (pageCount <= 1) {
+          expanded.push(file);
+          continue;
+        }
+        for (let p = 0; p < pageCount; p++) {
+          const singleDoc = await PDFDocument.create();
+          const [copiedPage] = await singleDoc.copyPages(srcDoc, [p]);
+          singleDoc.addPage(copiedPage);
+          const singleBytes = await singleDoc.save();
+          expanded.push(
+            new File([new Uint8Array(singleBytes)], `${baseName} (Page ${p + 1}).pdf`, {
+              type: "application/pdf",
+            })
+          );
+        }
+      } catch {
+        // Fallback: try rendering multi-page Acrobat/protected PDFs to page images
+        try {
+          const blobs = await renderPdfPagesToBlobs(file, 20);
+          if (blobs.length > 1) {
+            blobs.forEach((blob, p) => {
+              expanded.push(
+                new File([blob], `${baseName} (Page ${p + 1}).png`, { type: "image/png" })
+              );
+            });
+          } else {
+            expanded.push(file);
+          }
+        } catch {
+          expanded.push(file);
+        }
+      }
+    }
+    return expanded;
+  };
+
+  const handleFiles = async (files: File[]) => {
     if (files.length === 0) return;
+    if (inputRef.current) inputRef.current.value = "";
+
+    const expandedFiles = await splitMultiPagePdfs(files);
+    if (expandedFiles.length > files.length) {
+      toast(`Detected multi-page PDF — split into ${expandedFiles.length} passenger pages.`, "info");
+    }
 
     // Revoke previous URLs
     scans.forEach((s) => URL.revokeObjectURL(s.previewUrl));
 
-    const newScans: ScanState[] = files.map((f) => ({
+    const newScans: ScanState[] = expandedFiles.map((f) => ({
       file: f,
       previewUrl: URL.createObjectURL(f),
       status: "pending",
@@ -185,14 +248,13 @@ export function VisaImportButton({
     setScans(newScans);
     setCurrentIdx(0);
     setOpen(true);
-    if (inputRef.current) inputRef.current.value = "";
 
-    // Sequential queue — process one by one with delay to avoid AI rate limits
+    // Sequential queue — process one by one with delay only when AI Vision was used
     const runQueue = async () => {
       for (let i = 0; i < newScans.length; i++) {
-        await scanOne(i, newScans[i].file);
-        if (i < newScans.length - 1) {
-          await new Promise((r) => setTimeout(r, 2000));
+        const res = await scanOne(i, newScans[i].file);
+        if (i < newScans.length - 1 && res?.method === "ai_vision") {
+          await new Promise((r) => setTimeout(r, 1500));
         }
       }
     };

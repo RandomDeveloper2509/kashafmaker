@@ -36,7 +36,7 @@ const GROQ_MODEL = "qwen/qwen3.8-27b";
 const GEMINI_MODELS = ["gemini-3-flash-preview", "gemini-flash-latest"];
 
 const EXTRACTION_PROMPT = `You are an expert immigration document and Saudi visa analyzer.
-Analyze this visa, passport, or travel permit document (English, Arabic, or bilingual; digital PDF, scanned PDF, or photo).
+Analyze this visa, passport, Saudi Iqamah (Resident Identity / هوية مقيم / إقامة), or travel permit document (English, Arabic, or bilingual; digital PDF, scanned PDF, or photo).
 If an MRZ (Machine Readable Zone, e.g. "1<KGZMAMATOV<<ONARVAI..." / "AC37873871KGZ...") is present at the bottom, cross-check the name, passport number, and 3-letter nationality code against the main fields.
 
 Return a valid JSON object with exactly these 4 keys:
@@ -49,14 +49,16 @@ Return a valid JSON object with exactly these 4 keys:
 
 2. "passportNumber": The passport number or primary travel document number (e.g. "AC3787387", "A12345678").
    - Must come from the "Passport No." / "رقم جواز السفر" field or the MRZ passport field.
-   - NEVER return words from Place of Issue (like "DIGITAL" or "EMBASSY"), and NEVER return Visa No., Application No., or Border No.
+   - IMPORTANT FOR IQAMAH: If the document is a Saudi Iqamah / Resident ID (إقامة / هوية مقيم / Muqeem) and has NO passport number, extract the 10-digit Iqamah / ID Number (رقم الإقامة / رقم الهوية, usually starting with 2 or 1) and put it in "passportNumber" (converted to Western digits 0-9).
+   - NEVER return words from Place of Issue (like "DIGITAL" or "EMBASSY"), and NEVER return Visa No., Application No., or Border No. (only use Iqamah / ID number when there is no passport number).
 
 3. "nationality": The traveler's nationality or country of citizenship in standard English (e.g. "Kyrgyzstan", "Saudi Arabia", "Pakistan", "India", "Egypt", "Indonesia", "United Kingdom", "Bangladesh", "Turkey", "Jordan", "Syria").
    - If written with Arabic/English combined (e.g. "Kyrgyzstan - قرغيزستان"), return only the clean English country name ("Kyrgyzstan").
    - If only in Arabic, translate to standard English country name.
 
-4. "visaType": The visa type in clean English (e.g. "Umrah", "Tourism Visit", "Business Visit", "Work", "Family Visit", "Residence").
+4. "visaType": The visa type in clean English (e.g. "Umrah", "Tourism Visit", "Business Visit", "Work", "Family Visit", "Resident / Work").
    - If Umrah, return strictly "Umrah" with no trailing hyphens or entry types.
+   - If the document is an Iqamah / Resident ID, return "Resident / Work".
    - Strip Arabic suffixes (e.g. "Tourism Visit - زيارة سياحة" -> "Tourism Visit").
 
 If any field is missing or unreadable, set its value to "".`;
@@ -274,7 +276,11 @@ export async function aiExtractVisa(input: {
       .replace(/\s+/g, " ")
       .trim();
 
-    let passportNumber = (payload.passportNumber || "").trim().toUpperCase();
+    let passportNumber = (payload.passportNumber || "")
+      .trim()
+      .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+      .replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
+      .toUpperCase();
     passportNumber = passportNumber.replace(/[^A-Z0-9-]/g, "");
 
     let nationality = (payload.nationality || "").trim()
@@ -305,6 +311,15 @@ export async function aiExtractVisa(input: {
       visaType = "Business Visit";
     } else if (lowerVisa.includes("transit") || lowerVisa.includes("مرور")) {
       visaType = "Transit";
+    } else if (
+      lowerVisa.includes("iqama") ||
+      lowerVisa.includes("residen") ||
+      lowerVisa.includes("muqeem") ||
+      lowerVisa.includes("إقامة") ||
+      lowerVisa.includes("اقامة") ||
+      lowerVisa.includes("مقيم")
+    ) {
+      visaType = "Resident / Work";
     } else {
       visaType = visaType.split(/\b(?:office|company|agency|sponsor|journey)\b/i)[0].trim();
     }

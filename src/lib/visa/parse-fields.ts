@@ -517,6 +517,15 @@ export function parseVisaFields(input: {
     merged.fullName = { value: mrz.fullName, labeled: true };
   }
 
+  // Fallback: if document is an Iqamah (or has an Iqama / Resident ID number) and no passportNumber was found,
+  // use the Iqamah number in the passportNumber field.
+  if (!merged.passportNumber?.value) {
+    const iqamaNumber = extractIqamaNumberFallback(directTextLines, input.text || "");
+    if (iqamaNumber) {
+      merged.passportNumber = { value: iqamaNumber, labeled: true };
+    }
+  }
+
   // Fallback visa type if missing from labeled fields
   if (!merged.visaType?.value) {
     const fullText = (input.text || directTextLines.join(" ")).toLowerCase();
@@ -532,7 +541,17 @@ export function parseVisaFields(input: {
       merged.visaType = { value: "Business Visit", labeled: true };
     } else if (fullText.includes("transit") || fullText.includes("مرور")) {
       merged.visaType = { value: "Transit", labeled: true };
-    } else if (fullText.includes("work") || fullText.includes("عمل") || fullText.includes("إقامة") || fullText.includes("اقامة")) {
+    } else if (
+      fullText.includes("iqama") ||
+      fullText.includes("muqeem") ||
+      fullText.includes("resident identity") ||
+      fullText.includes("هوية مقيم") ||
+      fullText.includes("إقامة") ||
+      fullText.includes("اقامة") ||
+      fullText.includes("مقيم")
+    ) {
+      merged.visaType = { value: "Resident / Work", labeled: true };
+    } else if (fullText.includes("work") || fullText.includes("عمل")) {
       merged.visaType = { value: "Work", labeled: true };
     }
   }
@@ -1184,6 +1203,49 @@ export function parseMrzFromText(text: string): { fullName?: string; passportNum
 
 function unique(items: string[]) {
   return [...new Set(items.filter(Boolean))];
+}
+
+function normalizeArabicDigits(value: string): string {
+  return value
+    .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x06f0));
+}
+
+function extractIqamaNumberFallback(lines: string[], rawText: string): string | null {
+  const iqamaLabelRegex =
+    /(?:iqamah?\s*(?:no|number|#|num)?|resident\s*(?:id|no|number)|identity\s*(?:no|number)|id\s*(?:no|number|#)|رقم\s*ال?إ?قام[ةه]|رقم\s*الهوي[ةه]|هوي[ةه]\s*مقيم)/i;
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = normalizeArabicDigits(lines[i]);
+    const match = iqamaLabelRegex.exec(line);
+    if (!match) continue;
+
+    // Look for a 10-digit number (or 8-12 digits) after the label on the same line or next line
+    const afterLabel = line.slice(match.index + match[0].length);
+    const sameLineNum = afterLabel.match(/\b([12]\d{9}|\d{8,12})\b/);
+    if (sameLineNum) return sameLineNum[1];
+
+    if (i + 1 < lines.length) {
+      const nextLine = normalizeArabicDigits(lines[i + 1]);
+      const nextLineNum = nextLine.match(/\b([12]\d{9}|\d{8,12})\b/);
+      if (nextLineNum) return nextLineNum[1];
+    }
+  }
+
+  // Unlabeled fallback: only if the document clearly looks like an Iqamah / Muqeem (and NOT a visa)
+  const normalizedFull = normalizeArabicDigits(rawText).toLowerCase();
+  const looksLikeIqama =
+    /iqama|iqamah|muqeem|resident\s*identity|هوية\s*مقيم|رقم\s*الإقامة|رقم\s*الاقامة|مقيم/i.test(
+      normalizedFull
+    );
+  const looksLikeVisa = /visa\s*(?:no|number|#)|رقم\s*ال[تت]أشير[ةه]/i.test(normalizedFull);
+
+  if (looksLikeIqama && !looksLikeVisa) {
+    const tenDigit = normalizedFull.match(/\b([12]\d{9})\b/);
+    if (tenDigit) return tenDigit[1];
+  }
+
+  return null;
 }
 
 export function emptyParse(method: ExtractionMethod, warnings: string[]) {
