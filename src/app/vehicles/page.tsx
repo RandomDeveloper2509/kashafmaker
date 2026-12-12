@@ -339,8 +339,99 @@ export default function VehiclesPage() {
               }
             />
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
+            <>
+              {/* Mobile card layout */}
+              <div className="md:hidden divide-y divide-border bg-card">
+                {vehicles.map((v) => {
+                  const isInactive = v.status === "INACTIVE";
+                  return (
+                    <div key={v.id} className="p-4 space-y-3">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className={`h-10 w-10 shrink-0 rounded-full flex items-center justify-center font-bold text-xs ${
+                            !isInactive
+                              ? "bg-indigo-50 border border-indigo-100 text-indigo-700"
+                              : "bg-muted border border-border text-muted-foreground"
+                          }`}>
+                            <Car className="h-4 w-4" />
+                          </div>
+                          <div className="min-w-0">
+                            <p className="font-semibold text-foreground text-sm truncate">
+                              {v.make} {v.model}
+                            </p>
+                            <p className="text-xs text-muted-foreground">
+                              {v.vehicleType}{v.year ? ` • ${v.year}` : ""}{v.capacity ? ` • ${v.capacity} seats` : ""}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="shrink-0">{getStatusBadge(v.status)}</div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <span className="font-mono bg-muted text-foreground px-2.5 py-0.5 rounded-md font-semibold border border-border">
+                          {v.plateNumber}
+                        </span>
+                        {v.assignments?.[0]?.driver?.name ? (
+                          <span className="inline-flex items-center gap-1 text-foreground font-medium">
+                            <User className="h-3.5 w-3.5 text-indigo-500" />
+                            {v.assignments[0].driver.name}
+                          </span>
+                        ) : (
+                          <span className="text-muted-foreground italic">Unassigned</span>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => openEditModal(v)}
+                          className="flex-1 inline-flex items-center justify-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-semibold text-foreground hover:bg-muted/50"
+                        >
+                          <Edit className="h-3.5 w-3.5" /> Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => toggleVehicleStatus(v)}
+                          disabled={togglingId === v.id}
+                          className={
+                            !isInactive
+                              ? "flex-1 inline-flex items-center justify-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-amber-700"
+                              : "flex-1 inline-flex items-center justify-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-700"
+                          }
+                        >
+                          {!isInactive ? (
+                            <>
+                              <PowerOff className="h-3.5 w-3.5" /> Disable
+                            </>
+                          ) : (
+                            <>
+                              <Power className="h-3.5 w-3.5" /> Enable
+                            </>
+                          )}
+                        </button>
+                        <Link
+                          href={`/vehicles/${v.id}`}
+                          className="inline-flex items-center justify-center gap-1 rounded-lg bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold text-indigo-700"
+                        >
+                          Open <ArrowRight className="h-3 w-3" />
+                        </Link>
+                        <button
+                          type="button"
+                          onClick={() => setDeleteTarget(v)}
+                          className="inline-flex items-center justify-center rounded-lg border border-red-200 bg-red-50 p-1.5 text-red-600"
+                          title="Permanently delete vehicle from database"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Desktop table layout */}
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-border bg-muted/50/80">
                     <th className="px-5 py-3.5 text-left text-xs font-semibold text-muted-foreground uppercase tracking-wider">
@@ -476,6 +567,7 @@ export default function VehiclesPage() {
                 </tbody>
               </table>
             </div>
+            </>
           )}
         </CardContent>
       </Card>

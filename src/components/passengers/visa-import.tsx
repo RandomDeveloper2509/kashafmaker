@@ -414,19 +414,19 @@ export function VisaImportButton({
                   <div className="border-b border-border px-4 py-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
                     {current.file.name}
                   </div>
-                  <div className="flex min-h-[280px] items-center justify-center p-3">
+                  <div className="flex min-h-[200px] sm:min-h-[280px] items-center justify-center p-2.5 sm:p-3">
                     {isImageFile(current.file) ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
                         src={current.previewUrl}
                         alt="Uploaded visa"
-                        className="max-h-[420px] w-full object-contain"
+                        className="max-h-[240px] sm:max-h-[420px] w-full object-contain"
                       />
                     ) : (
                       <iframe
                         title="Visa PDF preview"
                         src={current.previewUrl}
-                        className="h-[420px] w-full rounded-md bg-card"
+                        className="h-[240px] sm:h-[420px] w-full rounded-md bg-card"
                       />
                     )}
                   </div>
@@ -558,7 +558,7 @@ export function VisaImportButton({
                         disabled={
                           scans.filter((s) => s.status === "done").length === 0 || anyScanning
                         }
-                        className="bg-indigo-600 hover:bg-indigo-700 text-white font-medium"
+                        className="w-full sm:w-auto bg-indigo-600 hover:bg-indigo-700 text-white font-medium"
                       >
                         <CheckCircle2 className="h-4 w-4 mr-1.5" />
                         {scans.length > 1

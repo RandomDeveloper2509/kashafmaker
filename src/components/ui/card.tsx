@@ -18,7 +18,7 @@ export function Card({ children, className }: CardProps) {
 
 export function CardHeader({ children, className }: CardProps) {
   return (
-    <div className={cn("border-b border-border px-6 py-4", className)}>
+    <div className={cn("border-b border-border px-4 py-3.5 sm:px-6 sm:py-4", className)}>
       {children}
     </div>
   );
@@ -29,7 +29,7 @@ export function CardTitle({ children, className }: CardProps) {
 }
 
 export function CardContent({ children, className }: CardProps) {
-  return <div className={cn("px-6 py-4", className)}>{children}</div>;
+  return <div className={cn("px-4 py-3.5 sm:px-6 sm:py-4", className)}>{children}</div>;
 }
 
 export function StatCard({
@@ -178,9 +178,9 @@ export function PageHeader({
   action?: ReactNode;
 }) {
   return (
-    <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+    <div className="mb-4 sm:mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
       <div>
-        <h1 className="text-2xl font-bold text-foreground tracking-tight">{title}</h1>
+        <h1 className="text-xl sm:text-2xl font-bold text-foreground tracking-tight">{title}</h1>
         {description && <p className="mt-0.5 text-sm text-muted-foreground">{description}</p>}
       </div>
       {action && <div className="flex shrink-0 flex-wrap gap-2">{action}</div>}
@@ -219,10 +219,10 @@ export function Modal({
         className={cn(
           "relative z-10 w-full rounded-2xl border border-border bg-popover text-popover-foreground shadow-2xl animate-slide-up",
           sizes[size],
-          "mx-4 max-h-[90vh] overflow-y-auto"
+          "mx-3 sm:mx-4 max-h-[92dvh] sm:max-h-[90vh] overflow-y-auto"
         )}
       >
-        <div className="flex items-center justify-between border-b border-border px-6 py-4">
+        <div className="flex items-center justify-between border-b border-border px-4 py-3.5 sm:px-6 sm:py-4">
           <h2 className="text-base font-semibold text-foreground">{title}</h2>
           <button
             onClick={onClose}
@@ -231,7 +231,7 @@ export function Modal({
             <X className="h-4 w-4" />
           </button>
         </div>
-        <div className="px-6 py-5">{children}</div>
+        <div className="px-4 py-4 sm:px-6 sm:py-5">{children}</div>
       </div>
     </div>
   );
@@ -261,7 +261,7 @@ export function ConfirmDialog({
         className="fixed inset-0 bg-black/50 backdrop-blur-sm animate-fade-in"
         onClick={onClose}
       />
-      <div className="relative z-10 w-full sm:max-w-sm mx-4 rounded-2xl border border-border bg-popover text-popover-foreground shadow-2xl animate-slide-up">
+      <div className="relative z-10 w-full sm:max-w-sm mx-3 mb-4 sm:mx-4 sm:mb-0 rounded-2xl border border-border bg-popover text-popover-foreground shadow-2xl animate-slide-up">
         <div className="p-6">
           <div className="flex items-start gap-4">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-red-100 dark:bg-red-950/60">

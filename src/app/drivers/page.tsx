@@ -291,8 +291,114 @@ export default function DriversPage() {
               }
             />
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
+            <>
+              {/* Mobile card layout */}
+              <div className="md:hidden divide-y divide-border bg-card">
+                {drivers.map((d) => (
+                  <div key={d.id} className="p-4 space-y-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className={`h-10 w-10 shrink-0 rounded-full flex items-center justify-center font-bold text-xs ${
+                          d.status === "ACTIVE"
+                            ? "bg-indigo-50 border border-indigo-100 text-indigo-700"
+                            : "bg-muted border border-border text-muted-foreground"
+                        }`}>
+                          {d.name.charAt(0).toUpperCase()}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="font-semibold text-foreground text-sm truncate">{d.name}</p>
+                          {d.nameAr && <p className="text-xs text-muted-foreground truncate">{d.nameAr}</p>}
+                        </div>
+                      </div>
+                      {d.status === "ACTIVE" ? (
+                        <span className="shrink-0 inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
+                          <StatusDot status="success" /> Active
+                        </span>
+                      ) : (
+                        <span className="shrink-0 inline-flex items-center gap-1.5 rounded-full bg-muted border border-border px-2.5 py-0.5 text-[11px] font-semibold text-muted-foreground">
+                          <StatusDot status="warning" /> Disabled
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 text-xs">
+                      <div>
+                        <span className="text-muted-foreground">Iqama: </span>
+                        {d.iqamaNumber ? (
+                          <span className="font-mono font-semibold text-foreground">{d.iqamaNumber}</span>
+                        ) : (
+                          <span className="text-muted-foreground">—</span>
+                        )}
+                      </div>
+                      <div className="text-right text-muted-foreground font-medium truncate">
+                        {d.phone || "—"}
+                      </div>
+                      {d.nationality && (
+                        <div className="text-muted-foreground truncate">
+                          Nat: <span className="text-foreground">{d.nationality}</span>
+                        </div>
+                      )}
+                      <div className="text-right truncate">
+                        {d.assignments[0]?.vehicle ? (
+                          <span className="font-medium text-foreground">
+                            {d.assignments[0].vehicle.make} {d.assignments[0].vehicle.model} ({d.assignments[0].vehicle.plateNumber})
+                          </span>
+                        ) : (
+                          <span className="text-muted-foreground italic">Unassigned</span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => openEditModal(d)}
+                        className="flex-1 inline-flex items-center justify-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-semibold text-foreground hover:bg-muted/50"
+                      >
+                        <Edit className="h-3.5 w-3.5" /> Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => toggleDriverStatus(d)}
+                        disabled={togglingId === d.id}
+                        className={
+                          d.status === "ACTIVE"
+                            ? "flex-1 inline-flex items-center justify-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-amber-700"
+                            : "flex-1 inline-flex items-center justify-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-700"
+                        }
+                      >
+                        {d.status === "ACTIVE" ? (
+                          <>
+                            <PowerOff className="h-3.5 w-3.5" /> Disable
+                          </>
+                        ) : (
+                          <>
+                            <Power className="h-3.5 w-3.5" /> Enable
+                          </>
+                        )}
+                      </button>
+                      <Link
+                        href={`/drivers/${d.id}`}
+                        className="inline-flex items-center justify-center gap-1 rounded-lg bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold text-indigo-700"
+                      >
+                        Open <ArrowRight className="h-3 w-3" />
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() => setDeleteTarget(d)}
+                        className="inline-flex items-center justify-center rounded-lg border border-red-200 bg-red-50 p-1.5 text-red-600"
+                        title="Permanently delete driver from database"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Desktop table layout */}
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-border bg-muted/50/80">
                     <th className="px-5 py-3.5 text-left text-xs font-semibold text-muted-foreground uppercase tracking-wider">
@@ -445,6 +551,7 @@ export default function DriversPage() {
                 </tbody>
               </table>
             </div>
+            </>
           )}
         </CardContent>
       </Card>

@@ -313,6 +313,107 @@ export default function RidesPage() {
 
                 return (
                   <>
+                    {/* Mobile card layout */}
+                    <div className="md:hidden divide-y divide-border bg-card">
+                      {pageRides.map((ride) => {
+                        const kashafDoc = ride.kashafDocuments[0];
+                        return (
+                          <div key={ride.id} className="p-4 space-y-3">
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span
+                                  title={ride.rideNumber}
+                                  className="font-mono text-xs bg-muted text-foreground px-2 py-0.5 rounded-md font-semibold border border-border"
+                                >
+                                  #{shortRideNumber(ride.rideNumber)}
+                                </span>
+                                <span className="text-xs text-muted-foreground font-medium truncate">
+                                  {formatDate(ride.date)}{ride.time && ride.time !== "00:00" ? ` • ${ride.time}` : ""}
+                                </span>
+                              </div>
+                              <Badge variant={statusVariant(ride.status)} className="shrink-0">
+                                <StatusDot status={statusDot(ride.status)} />
+                                {ride.status === "SCHEDULED"
+                                  ? "Pending"
+                                  : ride.status === "IN_PROGRESS"
+                                  ? "Approved"
+                                  : ride.status.replace("_", " ")}
+                              </Badge>
+                            </div>
+
+                            <div className="flex items-center gap-1.5 text-xs text-foreground">
+                              <MapPin className="h-3.5 w-3.5 text-indigo-500 shrink-0" />
+                              <span className="font-semibold truncate">{ride.pickup}</span>
+                              <ArrowRight className="h-3 w-3 text-muted-foreground shrink-0" />
+                              <span className="text-muted-foreground truncate">{ride.destination}</span>
+                            </div>
+
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                              <div className="flex items-center gap-3">
+                                <span className="truncate max-w-[130px]">
+                                  {ride.driver?.name || <span className="italic">Unassigned</span>}
+                                </span>
+                                <span className="inline-flex items-center gap-1 bg-muted px-2 py-0.5 rounded-full text-foreground font-semibold">
+                                  <Users className="h-3 w-3 text-muted-foreground" />
+                                  {ride._count?.passengers ?? 0}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-2">
+                                {ride.fare != null && (
+                                  <span className="font-mono font-semibold text-foreground">
+                                    {ride.fare.toLocaleString()} SAR
+                                  </span>
+                                )}
+                                {kashafDoc ? (
+                                  <Badge variant="success" className="text-[11px] py-0.5 px-2">
+                                    <FileText className="h-3 w-3 mr-1" /> Kashaf
+                                  </Badge>
+                                ) : (
+                                  <Badge variant="default" className="text-[11px] py-0.5 px-2">
+                                    No PDF
+                                  </Badge>
+                                )}
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-2 pt-1">
+                              <Link
+                                href={`/rides/${ride.id}/edit`}
+                                className="flex-1 inline-flex items-center justify-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-semibold text-foreground hover:bg-accent"
+                              >
+                                <Edit className="h-3.5 w-3.5 text-muted-foreground" /> Edit
+                              </Link>
+                              <Link
+                                href={`/rides/${ride.id}`}
+                                className="flex-1 inline-flex items-center justify-center gap-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 dark:text-indigo-300"
+                              >
+                                Open <ArrowRight className="h-3 w-3" />
+                              </Link>
+                              {kashafDoc && (
+                                <a
+                                  href={`/api/documents/${kashafDoc.id}?download=1`}
+                                  className="inline-flex items-center justify-center rounded-lg border border-emerald-200 bg-emerald-50 p-1.5 text-emerald-700"
+                                  title="Download Kashaf PDF"
+                                >
+                                  <Download className="h-3.5 w-3.5" />
+                                </a>
+                              )}
+                              <button
+                                type="button"
+                                className="inline-flex items-center justify-center rounded-lg border border-red-200 dark:border-red-900/50 bg-red-50 dark:bg-red-950/40 p-1.5 text-red-500"
+                                onClick={() => setConfirmDelete({ type: "ride", id: ride.id })}
+                                title="Delete ride"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {/* Desktop table layout */}
+                    <div className="hidden md:block overflow-x-auto">
                     <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-border bg-muted/50">
@@ -499,8 +600,9 @@ export default function RidesPage() {
                   })}
                 </tbody>
               </table>
+                    </div>
                   {totalPages > 1 && (
-                    <div className="flex items-center justify-between border-t border-border px-4 py-3 bg-card">
+                    <div className="flex flex-col sm:flex-row items-center justify-between gap-2 border-t border-border px-4 py-3 bg-card">
                       <p className="text-xs text-muted-foreground">
                         Showing {(page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, sortedRides.length)} of {sortedRides.length} rides
                       </p>

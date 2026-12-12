@@ -282,8 +282,84 @@ export default function PassengersPage() {
               }
             />
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
+            <>
+              {/* Mobile card layout */}
+              <div className="md:hidden divide-y divide-border bg-card">
+                {passengers.map((p) => (
+                  <div key={p.id} className="p-4 space-y-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="h-10 w-10 shrink-0 rounded-full bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-700 font-bold text-xs">
+                          {p.fullName ? p.fullName.charAt(0).toUpperCase() : "P"}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="font-semibold text-foreground text-sm truncate">{p.fullName}</p>
+                          <div className="flex flex-wrap items-center gap-2 mt-0.5 text-xs text-muted-foreground">
+                            {p.nationality && (
+                              <span className="inline-flex items-center gap-1">
+                                <Globe className="h-3 w-3" />
+                                {p.nationality}
+                              </span>
+                            )}
+                            {p.gender && (
+                              <span className="capitalize">• {p.gender.toLowerCase()}</span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                      {p.visaType && (
+                        <span className="shrink-0 inline-flex items-center rounded-full bg-indigo-50 border border-indigo-200 px-2.5 py-0.5 text-[11px] font-medium text-indigo-700">
+                          {p.visaType}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      {p.passportNumber ? (
+                        <span className="font-mono bg-muted text-foreground px-2 py-0.5 rounded border border-border font-medium">
+                          {p.passportNumber}
+                        </span>
+                      ) : (
+                        <span className="text-muted-foreground italic">No passport</span>
+                      )}
+                      {p.iqamaNumber && (
+                        <span className="font-mono text-muted-foreground">IQ: {p.iqamaNumber}</span>
+                      )}
+                      {p.phone && (
+                        <span className="text-muted-foreground ml-auto">{p.phone}</span>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => openEdit(p)}
+                        className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-medium text-foreground hover:bg-muted/50"
+                      >
+                        <Edit className="h-3.5 w-3.5" /> Edit
+                      </button>
+                      <Link
+                        href={`/passengers/${p.id}`}
+                        className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+                      >
+                        Open <ArrowRight className="h-3 w-3" />
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() => setDeleteTarget(p.id)}
+                        className="inline-flex items-center justify-center rounded-lg border border-red-200 bg-red-50 p-1.5 text-red-600 hover:bg-red-100"
+                        title="Delete passenger"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Desktop table layout */}
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-border bg-muted/50/80">
                     <th className="px-5 py-3.5 text-left text-xs font-semibold text-muted-foreground uppercase tracking-wider">
@@ -389,13 +465,14 @@ export default function PassengersPage() {
                 </tbody>
               </table>
             </div>
+            </>
           )}
         </CardContent>
       </Card>
 
       {/* Pagination */}
       {!loading && totalPages > 1 && (
-        <div className="mt-4 flex items-center justify-between text-xs text-muted-foreground">
+        <div className="mt-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-muted-foreground">
           <span>
             Showing {((page - 1) * 10) + 1}–{Math.min(page * 10, total)} of {total} passengers
           </span>
