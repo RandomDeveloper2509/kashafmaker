@@ -61,6 +61,8 @@ interface DocumentRow {
   template: { name: string };
 }
 
+const PAGE_SIZE = 7;
+
 const STATUS_FILTERS = [
   { value: "ALL", label: "All statuses" },
   { value: "GENERATED", label: "Generated" },
@@ -92,6 +94,7 @@ export default function DocumentsPage() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
+  const [page, setPage] = useState(1);
   const [selectedDoc, setSelectedDoc] = useState<DocumentRow | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [regeneratingId, setRegeneratingId] = useState<string | null>(null);
@@ -113,6 +116,17 @@ export default function DocumentsPage() {
     if (statusFilter === "ALL") return documents;
     return documents.filter((d) => d.status === statusFilter);
   }, [documents, statusFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredDocs.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const paginatedDocs = useMemo(
+    () => filteredDocs.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE),
+    [filteredDocs, safePage]
+  );
+
+  useEffect(() => {
+    setPage(1);
+  }, [debouncedSearch, statusFilter]);
 
   const activeFilterLabel =
     STATUS_FILTERS.find((f) => f.value === statusFilter)?.label ?? "All statuses";
@@ -309,7 +323,7 @@ export default function DocumentsPage() {
                     </TableCell>
                   </TableRow>
                 ) : (
-                  filteredDocs.map((doc) => (
+                  paginatedDocs.map((doc) => (
                     <TableRow
                       key={doc.id}
                       tabIndex={0}
@@ -430,6 +444,45 @@ export default function DocumentsPage() {
                 )}
               </TableBody>
             </Table>
+            {!loading && totalPages > 1 && (
+              <div className="flex flex-col sm:flex-row items-center justify-between gap-2 border-t border-border px-4 py-3 bg-card">
+                <p className="text-xs text-muted-foreground">
+                  Showing {(safePage - 1) * PAGE_SIZE + 1}–{Math.min(safePage * PAGE_SIZE, filteredDocs.length)} of {filteredDocs.length} documents
+                </p>
+                <div className="flex flex-wrap items-center gap-1">
+                  <button
+                    type="button"
+                    disabled={safePage === 1}
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                    className="inline-flex items-center rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-medium text-muted-foreground hover:bg-muted/50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                  >
+                    ← Prev
+                  </button>
+                  {Array.from({ length: totalPages }, (_, i) => i + 1).map((p) => (
+                    <button
+                      key={p}
+                      type="button"
+                      onClick={() => setPage(p)}
+                      className={`inline-flex items-center rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                        p === safePage
+                          ? "border-indigo-500 bg-indigo-600 text-white"
+                          : "border-border bg-card text-muted-foreground hover:bg-muted/50"
+                      }`}
+                    >
+                      {p}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    disabled={safePage === totalPages}
+                    onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                    className="inline-flex items-center rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-medium text-muted-foreground hover:bg-muted/50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                  >
+                    Next →
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </section>
       </div>
