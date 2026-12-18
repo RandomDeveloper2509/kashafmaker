@@ -7,7 +7,6 @@ import {
   Car,
   Users,
   Truck,
-  UserCircle,
   Building2,
   FileText,
   Files,
@@ -60,7 +59,6 @@ const navigation = [
     items: [
       { name: "Drivers", href: "/drivers", icon: Users, roles: ["ADMIN", "MANAGER", "OPERATOR"] },
       { name: "Vehicles", href: "/vehicles", icon: Truck, roles: ["ADMIN", "MANAGER", "OPERATOR"] },
-      { name: "Passengers", href: "/passengers", icon: UserCircle, roles: ["ADMIN", "MANAGER", "OPERATOR"] },
     ],
   },
   {

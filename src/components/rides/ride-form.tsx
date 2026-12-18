@@ -8,7 +8,7 @@ import { Input, Select, Textarea } from "@/components/ui/input";
 import { useToast } from "@/components/ui/toast";
 import {
   Plus, Trash2, Edit, Check, Globe, MapPin, Calendar, Car, User,
-  Search, Users, ScanSearch, CheckCircle2, X, ArrowUp, ArrowDown
+  Users, ScanSearch, CheckCircle2, X, ArrowUp, ArrowDown
 } from "lucide-react";
 import { VisaImportButton } from "@/components/passengers/visa-import";
 import { applyVisaFieldsToPassengerForm } from "@/lib/visa/apply-fields";
@@ -145,9 +145,7 @@ export function RideForm({ rideId, initial }: RideFormProps) {
   const { toast } = useToast();
   const [drivers, setDrivers] = useState<Driver[]>([]);
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
-  const [allPassengers, setAllPassengers] = useState<Passenger[]>([]);
   const [selectedPassengers, setSelectedPassengers] = useState<Passenger[]>(initial?.passengers || []);
-  const [passengerSearch, setPassengerSearch] = useState("");
   const [loading, setLoading] = useState(false);
 
   // Passenger Modal state (for both Add and Edit)
@@ -178,19 +176,12 @@ export function RideForm({ rideId, initial }: RideFormProps) {
     Promise.all([
       fetch("/api/drivers?status=ACTIVE", { cache: "no-store" }).then((r) => r.json()),
       fetch("/api/vehicles?excludeInactive=true", { cache: "no-store" }).then((r) => r.json()),
-      fetch("/api/passengers?all=true", { cache: "no-store" }).then((r) => r.json()),
-    ]).then(([d, v, p]) => {
+    ]).then(([d, v]) => {
       // Strictly exclude any inactive drivers or vehicles
       const activeDrivers = (Array.isArray(d) ? d : []).filter((driver: Driver) => driver.status === "ACTIVE");
       const activeVehicles = (Array.isArray(v) ? v : []).filter((veh: Vehicle) => veh.status !== "INACTIVE");
       setDrivers(activeDrivers);
       setVehicles(activeVehicles);
-      const passengerList = Array.isArray(p)
-        ? p
-        : Array.isArray(p?.passengers)
-        ? p.passengers
-        : [];
-      setAllPassengers(passengerList);
     });
   }, []);
 
@@ -300,18 +291,10 @@ export function RideForm({ rideId, initial }: RideFormProps) {
         setSelectedPassengers((prev) =>
           prev.map((p) => (p.id === editingPassengerId ? { ...p, ...savedPassenger } : p))
         );
-        // Update in all passengers list
-        setAllPassengers((prev) =>
-          prev.map((p) => (p.id === editingPassengerId ? { ...p, ...savedPassenger } : p))
-        );
         toast("Passenger updated successfully", "success");
       } else {
-        // Add to selected list and all list
+        // Add to selected list
         setSelectedPassengers((prev) => {
-          const exists = prev.some((p) => p.id === savedPassenger.id);
-          return exists ? prev.map((p) => (p.id === savedPassenger.id ? savedPassenger : p)) : [...prev, savedPassenger];
-        });
-        setAllPassengers((prev) => {
           const exists = prev.some((p) => p.id === savedPassenger.id);
           return exists ? prev.map((p) => (p.id === savedPassenger.id ? savedPassenger : p)) : [...prev, savedPassenger];
         });
@@ -325,13 +308,6 @@ export function RideForm({ rideId, initial }: RideFormProps) {
     } finally {
       setSavingPassenger(false);
     }
-  };
-
-  const addPassenger = (passenger: Passenger) => {
-    setSelectedPassengers((prev) =>
-      prev.find((p) => p.id === passenger.id) ? prev : [...prev, passenger]
-    );
-    setPassengerSearch("");
   };
 
   const removePassenger = (id: string) => {
@@ -369,7 +345,6 @@ export function RideForm({ rideId, initial }: RideFormProps) {
       });
 
       const created: Passenger[] = await Promise.all(promises);
-      setAllPassengers((prev) => [...prev, ...created]);
       setSelectedPassengers((prev) => {
         const existingIds = new Set(prev.map((p) => p.id));
         const newOnes = created.filter((p) => !existingIds.has(p.id));
@@ -409,14 +384,6 @@ export function RideForm({ rideId, initial }: RideFormProps) {
       setLoading(false);
     }
   };
-
-  const searchResults = allPassengers.filter(
-    (p) =>
-      !selectedPassengers.find((sp) => sp.id === p.id) &&
-      passengerSearch.trim().length > 0 &&
-      (p.fullName.toLowerCase().includes(passengerSearch.toLowerCase()) ||
-        (p.passportNumber && p.passportNumber.toLowerCase().includes(passengerSearch.toLowerCase())))
-  );
 
   return (
     <>
@@ -652,52 +619,13 @@ export function RideForm({ rideId, initial }: RideFormProps) {
         </CardHeader>
 
         <CardContent className="p-6 space-y-4">
-          {/* Quick Search & Attach from Existing Database */}
-          <div className="relative">
-            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-            <input
-              type="text"
-              placeholder="Search existing passengers by name or passport to attach to ride..."
-              value={passengerSearch}
-              onChange={(e) => setPassengerSearch(e.target.value)}
-              className="w-full rounded-xl border border-border bg-card py-2.5 pl-10 pr-4 text-sm text-foreground placeholder:text-muted-foreground focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 shadow-sm transition-all"
-            />
-            {searchResults.length > 0 && (
-              <div className="absolute z-20 mt-1 w-full rounded-xl border border-border bg-card shadow-lg max-h-56 overflow-y-auto divide-y divide-border">
-                {searchResults.map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => addPassenger(p)}
-                    className="w-full px-4 py-2.5 text-left text-sm flex items-center justify-between hover:bg-indigo-50/70 transition-colors"
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <div className="h-7 w-7 rounded-full bg-indigo-100 text-indigo-700 flex items-center justify-center font-bold text-xs">
-                        {p.fullName ? p.fullName.charAt(0).toUpperCase() : "P"}
-                      </div>
-                      <div>
-                        <p className="font-semibold text-foreground text-sm">{p.fullName}</p>
-                        <p className="text-xs text-muted-foreground">
-                          {p.passportNumber ? `Passport: ${p.passportNumber}` : "No passport"} • {p.nationality || "No nationality"}
-                        </p>
-                      </div>
-                    </div>
-                    <span className="text-xs font-semibold text-indigo-600 bg-indigo-50 px-2.5 py-1 rounded-md">
-                      + Add to Ride
-                    </span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-
           {/* Passenger Table (Clean Mockup Layout) */}
           {selectedPassengers.length === 0 ? (
             <div className="rounded-xl border border-dashed border-border py-10 text-center bg-muted/30">
               <Users className="mx-auto h-10 w-10 text-slate-300 mb-2" />
               <p className="text-sm font-semibold text-foreground">No passengers assigned to this ride yet</p>
               <p className="text-xs text-muted-foreground mt-1 max-w-md mx-auto">
-                Click &quot;+ Add Passenger&quot; to enter details manually, search existing profiles above, or &quot;Scan Visas&quot; to extract passport info automatically.
+                Click &quot;+ Add Passenger&quot; to enter details manually or &quot;Scan Visas&quot; to extract passport / Iqamah info automatically.
               </p>
             </div>
           ) : (

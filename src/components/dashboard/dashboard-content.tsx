@@ -14,7 +14,6 @@ import {
   ArrowUpRight,
   Clock,
   Download,
-  ScanSearch,
   Pause,
   Play,
   FileUp,
@@ -525,13 +524,6 @@ export function DashboardContent({ initialData }: { initialData?: DashboardData 
               New Ride
             </Button>
           </Link>
-
-          <Link href="/passengers">
-            <Button variant="outline" className="h-9.5 gap-1.5 rounded-lg px-3.5 shadow-xs">
-              <ScanSearch className="size-4" />
-              Scan Visa
-            </Button>
-          </Link>
         </div>
       </div>
 
@@ -540,13 +532,6 @@ export function DashboardContent({ initialData }: { initialData?: DashboardData 
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-medium tracking-tight">Metrics</h2>
           <div className="flex items-center gap-2">
-            <Link
-              href="/passengers"
-              className="text-xs font-medium text-muted-foreground hover:text-foreground transition-colors"
-            >
-              + Add Passenger
-            </Link>
-            <span className="text-border">•</span>
             <Link
               href="/drivers"
               className="text-xs font-medium text-muted-foreground hover:text-foreground transition-colors"
