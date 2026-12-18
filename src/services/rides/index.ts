@@ -51,10 +51,39 @@ export async function createRide(data: RideInput) {
     }
   }
 
-  // Fetch all passengers in one query instead of N+1
-  const passengers = await prisma.passenger.findMany({
-    where: { id: { in: data.passengerIds } },
-  });
+  // Build RidePassenger records: prefer inline passengers (no saved Passenger directory), fallback to passengerIds
+  let ridePassengersCreate: Array<{
+    passengerId?: string;
+    sortOrder: number;
+    passengerSnapshot?: Prisma.InputJsonValue;
+  }> = [];
+
+  if (data.passengers && data.passengers.length > 0) {
+    ridePassengersCreate = data.passengers.map((p, index) => ({
+      sortOrder: index,
+      passengerSnapshot: createPassengerSnapshot({
+        fullName: p.fullName.trim(),
+        passportNumber: p.passportNumber?.trim() || null,
+        nationality: p.nationality?.trim() || null,
+        gender: p.gender?.trim() || null,
+        visaType: p.visaType?.trim() || null,
+      }) as unknown as Prisma.InputJsonValue,
+    }));
+  } else if (data.passengerIds.length > 0) {
+    const passengers = await prisma.passenger.findMany({
+      where: { id: { in: data.passengerIds } },
+    });
+    ridePassengersCreate = data.passengerIds.map((passengerId, index) => {
+      const passenger = passengers.find((p) => p.id === passengerId);
+      return {
+        passengerId,
+        sortOrder: index,
+        passengerSnapshot: passenger
+          ? (createPassengerSnapshot(passenger) as unknown as Prisma.InputJsonValue)
+          : undefined,
+      };
+    });
+  }
 
   const ride = await prisma.ride.create({
     data: {
@@ -76,16 +105,7 @@ export async function createRide(data: RideInput) {
       driverSnapshot: driverSnapshot as Prisma.InputJsonValue,
       vehicleSnapshot: vehicleSnapshot as Prisma.InputJsonValue,
       passengers: {
-        create: data.passengerIds.map((passengerId, index) => {
-          const passenger = passengers.find(p => p.id === passengerId);
-          return {
-            passengerId,
-            sortOrder: index,
-            passengerSnapshot: passenger
-              ? (createPassengerSnapshot(passenger) as Prisma.InputJsonValue)
-              : undefined,
-          };
-        }),
+        create: ridePassengersCreate,
       },
     },
     include: {
@@ -114,10 +134,38 @@ export async function updateRide(id: string, data: RideInput) {
 
   await prisma.ridePassenger.deleteMany({ where: { rideId: id } });
 
-  // Fetch all passengers in one query instead of N+1
-  const passengers = await prisma.passenger.findMany({
-    where: { id: { in: data.passengerIds } },
-  });
+  let ridePassengersCreate: Array<{
+    passengerId?: string;
+    sortOrder: number;
+    passengerSnapshot?: Prisma.InputJsonValue;
+  }> = [];
+
+  if (data.passengers && data.passengers.length > 0) {
+    ridePassengersCreate = data.passengers.map((p, index) => ({
+      sortOrder: index,
+      passengerSnapshot: createPassengerSnapshot({
+        fullName: p.fullName.trim(),
+        passportNumber: p.passportNumber?.trim() || null,
+        nationality: p.nationality?.trim() || null,
+        gender: p.gender?.trim() || null,
+        visaType: p.visaType?.trim() || null,
+      }) as unknown as Prisma.InputJsonValue,
+    }));
+  } else if (data.passengerIds.length > 0) {
+    const passengers = await prisma.passenger.findMany({
+      where: { id: { in: data.passengerIds } },
+    });
+    ridePassengersCreate = data.passengerIds.map((passengerId, index) => {
+      const passenger = passengers.find((p) => p.id === passengerId);
+      return {
+        passengerId,
+        sortOrder: index,
+        passengerSnapshot: passenger
+          ? (createPassengerSnapshot(passenger) as unknown as Prisma.InputJsonValue)
+          : undefined,
+      };
+    });
+  }
 
   const ride = await prisma.ride.update({
     where: { id },
@@ -138,16 +186,7 @@ export async function updateRide(id: string, data: RideInput) {
       driverSnapshot: driverSnapshot as Prisma.InputJsonValue,
       vehicleSnapshot: vehicleSnapshot as Prisma.InputJsonValue,
       passengers: {
-        create: data.passengerIds.map((passengerId, index) => {
-          const passenger = passengers.find(p => p.id === passengerId);
-          return {
-            passengerId,
-            sortOrder: index,
-            passengerSnapshot: passenger
-              ? (createPassengerSnapshot(passenger) as Prisma.InputJsonValue)
-              : undefined,
-          };
-        }),
+        create: ridePassengersCreate,
       },
     },
     include: {
@@ -230,11 +269,11 @@ export async function generateKashafForRide(
     const snap = (rp.passengerSnapshot as Record<string, unknown> | null) || {};
     const hasSnap = Boolean(snap.fullName);
     return {
-      fullName: (hasSnap ? (snap.fullName as string) : rp.passenger.fullName) || "",
-      passportNumber: hasSnap ? (snap.passportNumber as string) : rp.passenger.passportNumber,
-      nationality: hasSnap ? (snap.nationality as string) : rp.passenger.nationality,
-      gender: hasSnap ? (snap.gender as string) : rp.passenger.gender,
-      visaType: hasSnap ? (snap.visaType as string) : rp.passenger.visaType,
+      fullName: (hasSnap ? (snap.fullName as string) : rp.passenger?.fullName) || "",
+      passportNumber: hasSnap ? (snap.passportNumber as string) : rp.passenger?.passportNumber,
+      nationality: hasSnap ? (snap.nationality as string) : rp.passenger?.nationality,
+      gender: hasSnap ? (snap.gender as string) : rp.passenger?.gender,
+      visaType: hasSnap ? (snap.visaType as string) : rp.passenger?.visaType,
     };
   });
 

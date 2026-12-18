@@ -251,60 +251,36 @@ export function RideForm({ rideId, initial }: RideFormProps) {
     setPassengerModalOpen(true);
   };
 
-  // Save (Create or Update) passenger from modal
-  const handleSavePassenger = async (e: React.FormEvent) => {
+  // Save (Create or Update) passenger in ride state (no saved Passenger directory)
+  const handleSavePassenger = (e: React.FormEvent) => {
     e.preventDefault();
     if (!passengerForm.fullName.trim() || savingPassenger) return;
 
     setSavingPassenger(true);
     try {
-      const url = editingPassengerId ? `/api/passengers/${editingPassengerId}` : "/api/passengers";
-      const method = editingPassengerId ? "PUT" : "POST";
-      const payload: Record<string, string | undefined> = {
+      const savedPassenger: Passenger = {
+        id: editingPassengerId || `ride-pax-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
         fullName: passengerForm.fullName.trim(),
-        passportNumber: passengerForm.passportNumber.trim() || undefined,
-        nationality: passengerForm.nationality.trim() || undefined,
-        visaType: passengerForm.visaType.trim() || undefined,
+        passportNumber: passengerForm.passportNumber.trim() || null,
+        nationality: passengerForm.nationality.trim() || null,
+        visaType: passengerForm.visaType.trim() || null,
+        gender: passengerForm.gender || null,
+        iqamaNumber: passengerForm.iqamaNumber || null,
+        phone: passengerForm.phone || null,
       };
 
       if (editingPassengerId) {
-        if (passengerForm.gender) payload.gender = passengerForm.gender;
-        if (passengerForm.iqamaNumber) payload.iqamaNumber = passengerForm.iqamaNumber;
-        if (passengerForm.phone) payload.phone = passengerForm.phone;
-      }
-
-      const res = await fetch(url, {
-        method,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.error || "Failed to save passenger");
-      }
-
-      const savedPassenger: Passenger = await res.json();
-
-      if (editingPassengerId) {
-        // Update in selected list
         setSelectedPassengers((prev) =>
           prev.map((p) => (p.id === editingPassengerId ? { ...p, ...savedPassenger } : p))
         );
-        toast("Passenger updated successfully", "success");
+        toast("Passenger updated", "success");
       } else {
-        // Add to selected list
-        setSelectedPassengers((prev) => {
-          const exists = prev.some((p) => p.id === savedPassenger.id);
-          return exists ? prev.map((p) => (p.id === savedPassenger.id ? savedPassenger : p)) : [...prev, savedPassenger];
-        });
+        setSelectedPassengers((prev) => [...prev, savedPassenger]);
         toast("Passenger added to ride", "success");
       }
 
       setPassengerModalOpen(false);
       setPassengerForm(EMPTY_PASSENGER_FORM);
-    } catch (err) {
-      toast(err instanceof Error ? err.message : "Error saving passenger", "error");
     } finally {
       setSavingPassenger(false);
     }
@@ -324,36 +300,21 @@ export function RideForm({ rideId, initial }: RideFormProps) {
     });
   };
 
-  // Bulk visa import callback
-  const handleImportMultipleVisas = async (
+  // Bulk visa import callback (stored directly on ride, no saved Passenger directory)
+  const handleImportMultipleVisas = (
     items: import("@/lib/visa/apply-fields").PassengerVisaFields[]
   ) => {
-    try {
-      const promises = items.map(async (data, idx) => {
-        const res = await fetch("/api/passengers", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            fullName: data.fullName.trim() || `Passenger ${idx + 1} (${data.passportNumber.trim() || "Visa"})`,
-            passportNumber: data.passportNumber.trim() || undefined,
-            nationality: data.nationality.trim() || undefined,
-            visaType: data.visaType.trim() || undefined,
-          }),
-        });
-        if (!res.ok) throw new Error(`Failed to save ${data.fullName || `Passenger ${idx + 1}`}`);
-        return res.json();
-      });
+    const created: Passenger[] = items.map((data, idx) => ({
+      id: `ride-pax-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 7)}`,
+      fullName: data.fullName.trim() || `Passenger ${idx + 1} (${data.passportNumber.trim() || "Visa"})`,
+      passportNumber: data.passportNumber.trim() || null,
+      nationality: data.nationality.trim() || null,
+      gender: null,
+      visaType: data.visaType.trim() || null,
+    }));
 
-      const created: Passenger[] = await Promise.all(promises);
-      setSelectedPassengers((prev) => {
-        const existingIds = new Set(prev.map((p) => p.id));
-        const newOnes = created.filter((p) => !existingIds.has(p.id));
-        return [...prev, ...newOnes];
-      });
-      toast(`Successfully scanned and attached ${created.length} passenger(s) to ride!`, "success");
-    } catch (err) {
-      toast(err instanceof Error ? err.message : "Failed to import visas", "error");
-    }
+    setSelectedPassengers((prev) => [...prev, ...created]);
+    toast(`Successfully scanned and attached ${created.length} passenger(s) to ride!`, "success");
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -368,7 +329,15 @@ export function RideForm({ rideId, initial }: RideFormProps) {
           ...form,
           fare: form.fare ? parseFloat(form.fare) : null,
           referral: form.referral || null,
-          passengerIds: selectedPassengers.map((p) => p.id),
+          passengers: selectedPassengers.map((p) => ({
+            fullName: p.fullName,
+            passportNumber: p.passportNumber ?? null,
+            nationality: p.nationality ?? null,
+            gender: p.gender ?? null,
+            visaType: p.visaType ?? null,
+            iqamaNumber: p.iqamaNumber ?? null,
+            phone: p.phone ?? null,
+          })),
         }),
       });
       if (!res.ok) {

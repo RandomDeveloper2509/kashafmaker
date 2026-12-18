@@ -66,6 +66,14 @@ export default function EditRidePage() {
     fare: number | null;
     referral: string | null;
     passengers: Array<{
+      id: string;
+      passengerSnapshot?: {
+        fullName?: string;
+        passportNumber?: string | null;
+        nationality?: string | null;
+        gender?: string | null;
+        visaType?: string | null;
+      } | null;
       passenger: {
         id: string;
         fullName: string;
@@ -73,7 +81,7 @@ export default function EditRidePage() {
         nationality: string | null;
         gender: string | null;
         visaType: string | null;
-      };
+      } | null;
     }>;
   };
 
@@ -96,7 +104,17 @@ export default function EditRidePage() {
           vehicleId: data.vehicleId || "",
           fare: data.fare,
           referral: data.referral || "",
-          passengers: data.passengers.map((rp) => rp.passenger),
+          passengers: data.passengers.map((rp, idx) => {
+            const snap = rp.passengerSnapshot;
+            return {
+              id: rp.passenger?.id || rp.id || `ride-pax-${idx}`,
+              fullName: snap?.fullName || rp.passenger?.fullName || "",
+              passportNumber: snap?.passportNumber ?? rp.passenger?.passportNumber ?? null,
+              nationality: snap?.nationality ?? rp.passenger?.nationality ?? null,
+              gender: snap?.gender ?? rp.passenger?.gender ?? null,
+              visaType: snap?.visaType ?? rp.passenger?.visaType ?? null,
+            };
+          }),
         }}
       />
     </AppLayout>

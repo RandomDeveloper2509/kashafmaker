@@ -172,15 +172,14 @@ model Ride {
 }
 
 model RidePassenger {
-  id                String    @id @default(cuid())
+  id                String     @id @default(cuid())
   rideId            String
-  passengerId       String
-  sortOrder         Int       @default(0)
+  passengerId       String?
+  sortOrder         Int        @default(0)
   passengerSnapshot Json?
-  ride              Ride      @relation(fields: [rideId], references: [id], onDelete: Cascade)
-  passenger         Passenger @relation(fields: [passengerId], references: [id], onDelete: Cascade)
+  ride              Ride       @relation(fields: [rideId], references: [id], onDelete: Cascade)
+  passenger         Passenger? @relation(fields: [passengerId], references: [id], onDelete: SetNull)
 
-  @@unique([rideId, passengerId])
   @@index([rideId, sortOrder])
 }
 

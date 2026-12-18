@@ -56,11 +56,11 @@ async function main() {
       const snap = (rp.passengerSnapshot as Record<string, unknown> | null) || {};
       const hasSnap = Boolean(snap.fullName);
       return {
-        fullName: (hasSnap ? (snap.fullName as string) : rp.passenger.fullName) || "",
-        passportNumber: hasSnap ? (snap.passportNumber as string) : rp.passenger.passportNumber,
-        nationality: hasSnap ? (snap.nationality as string) : rp.passenger.nationality,
-        gender: hasSnap ? (snap.gender as string) : rp.passenger.gender,
-        visaType: hasSnap ? (snap.visaType as string) : rp.passenger.visaType,
+        fullName: (hasSnap ? (snap.fullName as string) : rp.passenger?.fullName) || "",
+        passportNumber: hasSnap ? (snap.passportNumber as string) : rp.passenger?.passportNumber,
+        nationality: hasSnap ? (snap.nationality as string) : rp.passenger?.nationality,
+        gender: hasSnap ? (snap.gender as string) : rp.passenger?.gender,
+        visaType: hasSnap ? (snap.visaType as string) : rp.passenger?.visaType,
       };
     });
 

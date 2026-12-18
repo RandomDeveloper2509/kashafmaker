@@ -302,7 +302,9 @@ async function main() {
           color: vehicle.color,
           capacity: vehicle.capacity,
         },
-        ride.passengers.map((rp) => rp.passenger)
+        ride.passengers
+          .map((rp) => rp.passenger)
+          .filter((p): p is NonNullable<typeof p> => Boolean(p))
       );
       const pdfBytes = await generateKashafPdf(
         template.filePath,

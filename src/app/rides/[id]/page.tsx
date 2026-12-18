@@ -31,9 +31,10 @@ interface RideDetail {
   driver: { id: string; name: string; phone: string | null } | null;
   vehicle: { make: string; model: string; plateNumber: string; vehicleType: string } | null;
   passengers: Array<{
+    id?: string;
     sortOrder: number;
     passengerSnapshot: { fullName?: string; passportNumber?: string; nationality?: string; gender?: string; visaType?: string } | null;
-    passenger: { id: string; fullName: string; passportNumber: string | null; nationality: string | null; gender: string | null; visaType: string | null };
+    passenger: { id: string; fullName: string; passportNumber: string | null; nationality: string | null; gender: string | null; visaType: string | null } | null;
   }>;
   kashafDocuments: Array<{ id: string; documentNumber: string; createdAt: string; status: string }>;
 }
@@ -418,10 +419,10 @@ export default function RideDetailPage() {
                     <tbody className="divide-y divide-border bg-card">
                       {ride.passengers.map((rp, idx) => {
                         const snap = rp.passengerSnapshot;
-                        const fullName = snap?.fullName || rp.passenger.fullName;
-                        const passport = snap?.passportNumber || rp.passenger.passportNumber;
-                        const nationality = snap?.nationality || rp.passenger.nationality;
-                        const visaType = snap?.visaType || rp.passenger.visaType;
+                        const fullName = snap?.fullName || rp.passenger?.fullName || "Passenger";
+                        const passport = snap?.passportNumber || rp.passenger?.passportNumber || null;
+                        const nationality = snap?.nationality || rp.passenger?.nationality || null;
+                        const visaType = snap?.visaType || rp.passenger?.visaType || null;
 
                         return (
                           <tr key={idx} className="hover:bg-muted/50/80 transition-colors">

@@ -57,6 +57,17 @@ export const passengerSchema = z.object({
   notes: z.string().nullable().optional(),
 });
 
+export const ridePassengerInputSchema = z.object({
+  id: z.string().optional(),
+  fullName: z.string().min(1, "Passenger name is required"),
+  passportNumber: z.string().nullable().optional(),
+  nationality: z.string().nullable().optional(),
+  gender: z.string().nullable().optional(),
+  visaType: z.string().nullable().optional(),
+  iqamaNumber: z.string().nullable().optional(),
+  phone: z.string().nullable().optional(),
+});
+
 export const rideSchema = z.object({
   date: z.string().min(1, "Date is required"),
   time: z.string().optional().default("00:00"),
@@ -72,6 +83,7 @@ export const rideSchema = z.object({
   driverId: z.string().optional(),
   vehicleId: z.string().optional(),
   passengerIds: z.array(z.string()).default([]),
+  passengers: z.array(ridePassengerInputSchema).optional(),
 });
 
 export const templateSchema = z.object({
