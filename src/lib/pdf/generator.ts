@@ -69,7 +69,29 @@ async function readFontBytes(fontFileName: string): Promise<Buffer | null> {
   return null;
 }
 
+const docFontCache = new WeakMap<PDFDocument, Map<string, Promise<PDFFont>>>();
+
 async function loadFont(
+  pdfDoc: PDFDocument,
+  fontFamily: string,
+  bold: boolean,
+  forArabic = false
+): Promise<PDFFont> {
+  let cache = docFontCache.get(pdfDoc);
+  if (!cache) {
+    cache = new Map();
+    docFontCache.set(pdfDoc, cache);
+  }
+  const cacheKey = `${forArabic ? "ar" : fontFamily}:${bold ? "b" : "r"}`;
+  const existing = cache.get(cacheKey);
+  if (existing) return existing;
+
+  const promise = loadFontUncached(pdfDoc, fontFamily, bold, forArabic);
+  cache.set(cacheKey, promise);
+  return promise;
+}
+
+async function loadFontUncached(
   pdfDoc: PDFDocument,
   fontFamily: string,
   bold: boolean,

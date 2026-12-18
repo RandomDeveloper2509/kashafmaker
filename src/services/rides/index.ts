@@ -166,32 +166,27 @@ export async function generateKashafForRide(
   preparedBy?: string,
   replaceDocumentId?: string
 ) {
-  const ride = await prisma.ride.findUnique({
-    where: { id: rideId },
-    include: {
-      driver: true,
-      vehicle: true,
-      passengers: { include: { passenger: true }, orderBy: { sortOrder: "asc" } },
-    },
-  });
+  const [ride, explicitTemplate, defaultTemplate, activeTemplate, anyTemplate, defaultCompany, anyCompany] =
+    await Promise.all([
+      prisma.ride.findUnique({
+        where: { id: rideId },
+        include: {
+          driver: true,
+          vehicle: true,
+          passengers: { include: { passenger: true }, orderBy: { sortOrder: "asc" } },
+        },
+      }),
+      templateId ? prisma.kashafTemplate.findUnique({ where: { id: templateId } }) : Promise.resolve(null),
+      !templateId ? prisma.kashafTemplate.findFirst({ where: { isDefault: true, isActive: true } }) : Promise.resolve(null),
+      !templateId ? prisma.kashafTemplate.findFirst({ where: { isActive: true } }) : Promise.resolve(null),
+      !templateId ? prisma.kashafTemplate.findFirst() : Promise.resolve(null),
+      prisma.company.findFirst({ where: { isDefault: true } }),
+      prisma.company.findFirst(),
+    ]);
 
   if (!ride) throw new Error("Ride not found");
 
-  let template;
-  if (templateId) {
-    template = await prisma.kashafTemplate.findUnique({ where: { id: templateId } });
-  }
-  if (!template) {
-    template = await prisma.kashafTemplate.findFirst({
-      where: { isDefault: true, isActive: true },
-    });
-  }
-  if (!template) {
-    template = await prisma.kashafTemplate.findFirst({ where: { isActive: true } });
-  }
-  if (!template) {
-    template = await prisma.kashafTemplate.findFirst();
-  }
+  let template = explicitTemplate ?? defaultTemplate ?? activeTemplate ?? anyTemplate;
 
   // Auto-heal: If template is missing from DB, auto-create the official default template
   if (!template) {
@@ -210,10 +205,7 @@ export async function generateKashafForRide(
     });
   }
 
-  let company = await prisma.company.findFirst({ where: { isDefault: true } });
-  if (!company) {
-    company = await prisma.company.findFirst();
-  }
+  let company = defaultCompany ?? anyCompany;
   if (!company) {
     company = await prisma.company.create({
       data: {
@@ -339,6 +331,21 @@ export async function generateKashafForRide(
 
   const pdfBase64 = Buffer.from(pdfBytes).toString("base64");
 
+  const docSelect = {
+    id: true,
+    documentNumber: true,
+    rideId: true,
+    templateId: true,
+    filePath: true,
+    status: true,
+    passengerCount: true,
+    snapshot: true,
+    createdAt: true,
+    updatedAt: true,
+    ride: true,
+    template: { select: { id: true, name: true, pageCount: true } },
+  };
+
   if (replaceDocumentId) {
     const updated = await prisma.kashafDocument.update({
       where: { id: replaceDocumentId },
@@ -351,7 +358,7 @@ export async function generateKashafForRide(
         passengerCount: passengers.length,
         pdfData: pdfBase64,
       },
-      include: { ride: true, template: true },
+      select: docSelect,
     });
 
     await prisma.auditLog.create({
@@ -381,7 +388,7 @@ export async function generateKashafForRide(
       passengerCount: passengers.length,
       pdfData: pdfBase64, // Store PDF bytes in database
     },
-    include: { ride: true, template: true },
+    select: docSelect,
   });
 
   await prisma.auditLog.create({

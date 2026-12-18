@@ -4,15 +4,30 @@ import { prisma } from "@/lib/db/prisma";
 import { readFile, deleteFile } from "@/lib/storage";
 import { pdfContentDisposition } from "@/lib/utils";
 
-async function servePdf(id: string, download: boolean) {
+async function servePdf(request: NextRequest, id: string, download: boolean) {
   const document = await prisma.kashafDocument.findUnique({
     where: { id },
-    include: {
-      template: true,
+    select: {
+      id: true,
+      documentNumber: true,
+      pdfData: true,
+      filePath: true,
+      updatedAt: true,
       ride: { select: { pickup: true, destination: true } },
     },
   });
   if (!document) return NextResponse.json({ error: "Not found" }, { status: 404 });
+
+  const etag = `"${document.id}-${document.updatedAt.getTime()}-${download ? "dl" : "view"}"`;
+  if (request.headers.get("if-none-match") === etag) {
+    return new NextResponse(null, {
+      status: 304,
+      headers: {
+        ETag: etag,
+        "Cache-Control": "private, max-age=30, must-revalidate",
+      },
+    });
+  }
 
   let buffer: Buffer | null = null;
 
@@ -34,55 +49,62 @@ async function servePdf(id: string, download: boolean) {
     }
   }
 
+  let fallbackSnapshot: Record<string, unknown> | null = null;
+
   // Self-healing: if PDF is missing from both database and disk, regenerate from snapshot!
-  if (!buffer && document.snapshot) {
+  if (!buffer) {
     try {
-      const { generateKashafPdf, buildContextFromSnapshot, isNbisStyleTemplate, getNbisKashafFieldConfig } = await import("@/lib/pdf");
-      const { saveFile } = await import("@/lib/storage");
-      const context = buildContextFromSnapshot(document.snapshot as Record<string, unknown>);
+      const fullDoc = await prisma.kashafDocument.findUnique({
+        where: { id },
+        select: { snapshot: true, template: true },
+      });
+      fallbackSnapshot = (fullDoc?.snapshot as Record<string, unknown> | null) ?? null;
 
-      // Use template config from snapshot if available (preserves original template), otherwise use current template
-      const snap = document.snapshot as Record<string, unknown>;
-      const templateSnap = snap.template as Record<string, unknown> | undefined;
-      let fieldConfig: unknown;
-      let templateFilePath: string;
+      if (fallbackSnapshot) {
+        const { generateKashafPdf, buildContextFromSnapshot, isNbisStyleTemplate, getNbisKashafFieldConfig } = await import("@/lib/pdf");
+        const { saveFile } = await import("@/lib/storage");
+        const context = buildContextFromSnapshot(fallbackSnapshot);
 
-      if (templateSnap && templateSnap.fieldConfig && templateSnap.filePath) {
-        // Use the template configuration from the snapshot (what was used when the document was created)
-        fieldConfig = templateSnap.fieldConfig;
-        templateFilePath = templateSnap.filePath as string;
-      } else if (document.template) {
-        // Fallback to current template from database (for backward compatibility with old documents)
-        fieldConfig = isNbisStyleTemplate(document.template.pageCount)
-          ? getNbisKashafFieldConfig()
-          : document.template.fieldConfig;
-        templateFilePath = document.template.filePath;
-      } else {
-        throw new Error("No template available for regeneration");
-      }
+        // Use template config from snapshot if available (preserves original template), otherwise use current template
+        const templateSnap = fallbackSnapshot.template as Record<string, unknown> | undefined;
+        let fieldConfig: unknown;
+        let templateFilePath: string;
 
-      const pdfBytes = await generateKashafPdf(templateFilePath, fieldConfig as import("@/lib/pdf").TemplateFieldConfig, context);
-      buffer = Buffer.from(pdfBytes);
+        if (templateSnap && templateSnap.fieldConfig && templateSnap.filePath) {
+          // Use the template configuration from the snapshot (what was used when the document was created)
+          fieldConfig = templateSnap.fieldConfig;
+          templateFilePath = templateSnap.filePath as string;
+        } else if (fullDoc?.template) {
+          // Fallback to current template from database (for backward compatibility with old documents)
+          fieldConfig = isNbisStyleTemplate(fullDoc.template.pageCount)
+            ? getNbisKashafFieldConfig()
+            : fullDoc.template.fieldConfig;
+          templateFilePath = fullDoc.template.filePath;
+        } else {
+          throw new Error("No template available for regeneration");
+        }
 
-      // Save to database for future use
-      try {
-        await prisma.kashafDocument.update({
-          where: { id },
-          data: { pdfData: buffer.toString('base64') },
-        });
-      } catch {
-        /* ignore database update failure */
-      }
+        const pdfBytes = await generateKashafPdf(templateFilePath, fieldConfig as import("@/lib/pdf").TemplateFieldConfig, context);
+        buffer = Buffer.from(pdfBytes);
 
-      // Also save to disk as backup
-      try {
-        const newPath = await saveFile("documents", buffer, `${document.documentNumber}.pdf`);
-        await prisma.kashafDocument.update({
-          where: { id },
-          data: { filePath: newPath },
-        });
-      } catch {
-        /* ignore cache update failure */
+        // Save to database and disk for future use
+        let newPath: string | undefined;
+        try {
+          newPath = await saveFile("documents", buffer, `${document.documentNumber}.pdf`);
+        } catch {
+          /* ignore disk cache failure */
+        }
+        try {
+          await prisma.kashafDocument.update({
+            where: { id },
+            data: {
+              pdfData: buffer.toString('base64'),
+              ...(newPath ? { filePath: newPath } : {}),
+            },
+          });
+        } catch {
+          /* ignore database update failure */
+        }
       }
     } catch (regenError) {
       console.error("Failed to regenerate missing PDF:", regenError);
@@ -94,8 +116,8 @@ async function servePdf(id: string, download: boolean) {
   }
 
   let filename = document.documentNumber;
-  const p = (document.ride?.pickup || (document.snapshot as any)?.ride?.pickup || "").trim();
-  const d = (document.ride?.destination || (document.snapshot as any)?.ride?.destination || "").trim();
+  const p = (document.ride?.pickup || (fallbackSnapshot as any)?.ride?.pickup || "").trim();
+  const d = (document.ride?.destination || (fallbackSnapshot as any)?.ride?.destination || "").trim();
   const route = p && d ? (d.toLowerCase().startsWith("to ") ? `${p} ${d}` : `${p} to ${d}`) : (p || d || "");
 
   if (route && !filename.toLowerCase().includes(route.toLowerCase())) {
@@ -111,7 +133,8 @@ async function servePdf(id: string, download: boolean) {
     headers: {
       "Content-Type": "application/pdf",
       "Content-Disposition": pdfContentDisposition(filename, download),
-      "Cache-Control": "no-store, no-cache, must-revalidate",
+      "ETag": etag,
+      "Cache-Control": "private, max-age=30, must-revalidate",
     },
   });
 }
@@ -130,14 +153,23 @@ export async function GET(
   const pdf = pdfParam === "1" || pdfParam === "true";
 
   if (download || pdf) {
-    return servePdf(id, download);
+    return servePdf(request, id, download);
   }
 
   const document = await prisma.kashafDocument.findUnique({
     where: { id },
-    include: {
+    select: {
+      id: true,
+      documentNumber: true,
+      rideId: true,
+      templateId: true,
+      filePath: true,
+      status: true,
+      passengerCount: true,
+      createdAt: true,
+      updatedAt: true,
       ride: { include: { driver: true, vehicle: true, passengers: { include: { passenger: true } } } },
-      template: true,
+      template: { select: { id: true, name: true, pageCount: true } },
     },
   });
 
@@ -155,7 +187,10 @@ export async function DELETE(
   }
 
   const { id } = await params;
-  const document = await prisma.kashafDocument.findUnique({ where: { id } });
+  const document = await prisma.kashafDocument.findUnique({
+    where: { id },
+    select: { id: true, filePath: true },
+  });
   if (!document) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
   if (document.filePath) {
@@ -180,7 +215,10 @@ export async function POST(
     return NextResponse.json({ error: "Unknown action" }, { status: 400 });
   }
 
-  const existing = await prisma.kashafDocument.findUnique({ where: { id } });
+  const existing = await prisma.kashafDocument.findUnique({
+    where: { id },
+    select: { id: true, rideId: true, templateId: true, snapshot: true },
+  });
   if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
   const { generateKashafForRide } = await import("@/services/rides");

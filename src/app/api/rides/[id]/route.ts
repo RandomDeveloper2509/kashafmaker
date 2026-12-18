@@ -18,7 +18,18 @@ export async function GET(
       driver: true,
       vehicle: true,
       passengers: { include: { passenger: true }, orderBy: { sortOrder: "asc" } },
-      kashafDocuments: { include: { template: true }, orderBy: { createdAt: "desc" } },
+      kashafDocuments: {
+        select: {
+          id: true,
+          documentNumber: true,
+          createdAt: true,
+          status: true,
+          passengerCount: true,
+          templateId: true,
+          template: { select: { id: true, name: true } },
+        },
+        orderBy: { createdAt: "desc" },
+      },
     },
   });
 

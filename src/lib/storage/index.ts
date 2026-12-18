@@ -109,10 +109,23 @@ export async function readFile(relativePath: string): Promise<Buffer> {
     path.join(UPLOAD_DIR, "templates", baseName),
   ];
 
+  // Check in-memory cache for static template/font assets
+  const isCacheableAsset =
+    safe.includes("templates/") || safe.includes("fonts/") || safe.endsWith("nbis-kashaf.pdf");
+  if (isCacheableAsset) {
+    const cached = urlCache.get(`local:${safe}`);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.buffer;
+    }
+  }
+
   for (const filePath of candidates) {
     try {
-      await fs.access(filePath);
-      return await fs.readFile(filePath);
+      const buf = await fs.readFile(filePath);
+      if (isCacheableAsset) {
+        urlCache.set(`local:${safe}`, { buffer: buf, expiresAt: Date.now() + 10 * 60 * 1000 });
+      }
+      return buf;
     } catch {
       /* try next */
     }
