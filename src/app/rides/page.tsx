@@ -11,7 +11,7 @@ import { Select } from "@/components/ui/input";
 import { useToast } from "@/components/ui/toast";
 import {
   Plus, Search, MapPin, Users, Car, ArrowRight, FileText, Trash2, Edit, Download, FileSpreadsheet,
-  ArrowUpDown, ArrowUp, ArrowDown,
+  ArrowUpDown, ArrowUp, ArrowDown, CheckCircle2,
 } from "lucide-react";
 import { formatDate } from "@/lib/utils";
 import { useDebouncedValue } from "@/lib/hooks/use-debounced-value";
@@ -138,6 +138,10 @@ export default function RidesPage() {
   const [confirmDelete, setConfirmDelete] = useState<{ type: "ride" | "kashaf"; id: string } | null>(null);
   const [deleting, setDeleting] = useState(false);
 
+  // Mark all completed state
+  const [completeAllOpen, setCompleteAllOpen] = useState(false);
+  const [completingAll, setCompletingAll] = useState(false);
+
   // Excel Export state
   const [exportModalOpen, setExportModalOpen] = useState(false);
   const [exportStartDate, setExportStartDate] = useState(() => {
@@ -186,6 +190,45 @@ export default function RidesPage() {
     }
   };
 
+  const pendingOrActiveCount = useMemo(
+    () => rides.filter((r) => r.status === "SCHEDULED" || r.status === "IN_PROGRESS").length,
+    [rides]
+  );
+
+  const handleCompleteAll = async () => {
+    setCompletingAll(true);
+    try {
+      const res = await fetch("/api/rides", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "complete-all" }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to mark rides as completed");
+      }
+      setRides((prev) =>
+        prev.map((r) =>
+          r.status === "SCHEDULED" || r.status === "IN_PROGRESS"
+            ? { ...r, status: "COMPLETED" }
+            : r
+        )
+      );
+      toast(
+        data.updatedCount > 0
+          ? `Marked ${data.updatedCount} ride(s) as completed!`
+          : "All rides are already completed",
+        "success"
+      );
+      setCompleteAllOpen(false);
+      fetchRides();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Failed to complete rides", "error");
+    } finally {
+      setCompletingAll(false);
+    }
+  };
+
   const handleExport = async () => {
     if (!exportStartDate || !exportEndDate) {
       toast("Please select both Start Date and End Date", "error");
@@ -226,7 +269,16 @@ export default function RidesPage() {
         title="Rides"
         description="Manage all transport rides and trips"
         action={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={loading || pendingOrActiveCount === 0}
+              onClick={() => setCompleteAllOpen(true)}
+              className="inline-flex items-center gap-2 rounded-lg border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-sm font-semibold text-indigo-700 hover:bg-indigo-100 hover:text-indigo-800 disabled:opacity-50 disabled:cursor-not-allowed transition-colors shadow-sm"
+            >
+              <CheckCircle2 className="h-4 w-4 text-indigo-600" />
+              <span>Mark All Completed</span>
+            </button>
             <button
               type="button"
               onClick={() => setExportModalOpen(true)}
@@ -660,6 +712,44 @@ export default function RidesPage() {
             : "This will permanently delete the generated Kashaf PDF. You can regenerate it later."
         }
       />
+
+      {/* Mark All Rides Completed Modal */}
+      <Modal
+        open={completeAllOpen}
+        onClose={() => !completingAll && setCompleteAllOpen(false)}
+        title="Mark All Rides as Completed?"
+        size="sm"
+      >
+        <div className="space-y-4">
+          <div className="flex items-start gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-600">
+              <CheckCircle2 className="h-5 w-5" />
+            </div>
+            <p className="text-sm text-muted-foreground">
+              This will mark all <strong className="text-foreground">{pendingOrActiveCount}</strong> pending and approved rides as{" "}
+              <strong className="text-emerald-700">Completed</strong>. Cancelled rides will remain unchanged.
+            </p>
+          </div>
+          <div className="flex items-center justify-end gap-2 pt-4 border-t border-border">
+            <button
+              type="button"
+              disabled={completingAll}
+              onClick={() => setCompleteAllOpen(false)}
+              className="rounded-lg border border-border px-3.5 py-2 text-xs font-medium text-foreground hover:bg-muted/50 disabled:opacity-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={completingAll}
+              onClick={handleCompleteAll}
+              className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 transition-colors shadow-sm"
+            >
+              {completingAll ? "Updating…" : "Yes, Mark All Completed"}
+            </button>
+          </div>
+        </div>
+      </Modal>
 
       {/* Export to Excel Date Range Modal */}
       <Modal

@@ -75,3 +75,27 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: message }, { status: 400 });
   }
 }
+
+export async function PATCH(request: NextRequest) {
+  const session = await auth();
+  if (!session || !hasPermission(session.user.role, "operate")) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  try {
+    const body = await request.json().catch(() => ({}));
+    if (body.action === "complete-all") {
+      const result = await prisma.ride.updateMany({
+        where: {
+          status: { in: ["SCHEDULED", "IN_PROGRESS"] },
+        },
+        data: { status: "COMPLETED" },
+      });
+      return NextResponse.json({ updatedCount: result.count });
+    }
+    return NextResponse.json({ error: "Unknown action" }, { status: 400 });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Failed to update rides";
+    return NextResponse.json({ error: message }, { status: 400 });
+  }
+}
