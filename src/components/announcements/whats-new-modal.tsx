@@ -101,7 +101,6 @@ export function WhatsNewButton() {
   const [mounted, setMounted] = useState(false);
   const [isSpread, setIsSpread] = useState(false);
   const [expandedId, setExpandedId] = useState<string | null>(null);
-  const [dismissedIds, setDismissedIds] = useState<string[]>([]);
 
   useEffect(() => {
     setMounted(true);
@@ -125,29 +124,15 @@ export function WhatsNewButton() {
   }, [isOpen]);
 
   const handleOpen = () => {
-    setIsOpen((prev) => !prev);
+    setIsOpen(true);
     setIsSpread(false);
     setExpandedId(null);
-    setDismissedIds([]);
     setHasUnread(false);
     try {
       localStorage.setItem("rihal_last_seen_announcement", LATEST_VERSION_ID);
     } catch {
       // Ignore
     }
-  };
-
-  const visibleAnnouncements = ANNOUNCEMENTS.filter((a) => !dismissedIds.includes(a.id));
-
-  const dismissOne = (id: string) => {
-    setDismissedIds((prev) => {
-      const next = [...prev, id];
-      if (next.length >= ANNOUNCEMENTS.length) {
-        setIsOpen(false);
-      }
-      return next;
-    });
-    if (expandedId === id) setExpandedId(null);
   };
 
   return (
@@ -158,7 +143,7 @@ export function WhatsNewButton() {
         title="What's New in Rihal Next"
         className={cn(
           "relative flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-all cursor-pointer border",
-          hasUnread || isOpen
+          hasUnread
             ? "text-foreground bg-muted border-border shadow-xs hover:bg-accent"
             : "text-muted-foreground hover:text-foreground hover:bg-muted border-transparent"
         )}
@@ -174,192 +159,185 @@ export function WhatsNewButton() {
         )}
       </button>
 
-      {/* Hover-Spreading Toast Stack */}
+      {/* Centered Modal Popup with Hover-Spreading Toast Stack */}
       {mounted &&
         isOpen &&
         createPortal(
-          <div className="tallie-dashboard fixed inset-0 z-50">
-            {/* Click-outside backdrop */}
+          <div
+            onClick={() => setIsOpen(false)}
+            className="tallie-dashboard fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4 animate-fade-in"
+          >
             <div
-              onClick={() => setIsOpen(false)}
-              className="fixed inset-0 bg-black/20 backdrop-blur-[1px] animate-fade-in"
-            />
-
-            {/* Floating Notification Stack */}
-            <div
+              onClick={(e) => e.stopPropagation()}
               role="dialog"
               aria-modal="true"
               aria-labelledby="whats-new-title"
-              onMouseEnter={() => setIsSpread(true)}
-              onMouseLeave={() => {
-                if (!expandedId) setIsSpread(false);
-              }}
-              className="fixed top-16 right-3 sm:right-6 z-10 w-[calc(100vw-1.5rem)] max-w-[410px] flex flex-col gap-2.5 animate-slide-up"
+              className="flex flex-col w-full max-w-xl max-h-[84vh] rounded-2xl bg-background text-foreground shadow-2xl border border-border overflow-hidden animate-slide-up"
             >
-              {/* Stack Header Pill */}
-              <div className="flex items-center justify-between rounded-xl border border-border bg-popover/95 backdrop-blur-md px-3.5 py-2 shadow-lg">
-                <div className="flex items-center gap-2">
-                  <Sparkles className="h-3.5 w-3.5 text-(--live)" />
-                  <h2 id="whats-new-title" className="text-xs font-semibold text-foreground">
-                    What&apos;s New ({visibleAnnouncements.length})
-                  </h2>
-                  {!isSpread && visibleAnnouncements.length > 1 && (
-                    <span className="hidden sm:inline text-[11px] text-muted-foreground">
-                      • Hover to spread
-                    </span>
-                  )}
+              {/* Header */}
+              <div className="flex items-center justify-between px-6 py-4 border-b border-border bg-background sticky top-0 z-10">
+                <div className="flex items-center gap-3">
+                  <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-muted text-foreground border border-border">
+                    <Sparkles className="h-4 w-4 text-(--live)" />
+                  </div>
+                  <div>
+                    <h2 id="whats-new-title" className="font-serif text-xl font-normal text-foreground leading-tight">
+                      What&apos;s New in Rihal Next
+                    </h2>
+                    <p className="text-xs text-muted-foreground">
+                      {isSpread
+                        ? "Click any card to view full release highlights"
+                        : "Hover over the stack to spread all updates"}
+                    </p>
+                  </div>
                 </div>
+
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
                     onClick={() => setIsSpread((s) => !s)}
-                    className="rounded-md px-2 py-0.5 text-[11px] font-medium text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
+                    className="rounded-lg border border-border bg-muted/60 px-2.5 py-1 text-xs font-medium text-foreground hover:bg-muted transition-colors cursor-pointer"
                   >
-                    {isSpread ? "Stack" : "Spread"}
+                    {isSpread ? "Stack" : "Spread all"}
                   </button>
                   <button
-                    type="button"
                     onClick={() => setIsOpen(false)}
-                    className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
-                    aria-label="Close notifications"
+                    className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
+                    aria-label="Close"
                   >
-                    <X className="h-3.5 w-3.5" />
+                    <X className="h-4 w-4" />
                   </button>
                 </div>
               </div>
 
-              {/* Toast Stack Container */}
+              {/* Centered Toast Stack Area */}
               <div
-                className={cn(
-                  "relative transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]",
-                  isSpread
-                    ? "flex flex-col gap-2.5 max-h-[74vh] overflow-y-auto pr-0.5 pb-1"
-                    : "min-h-[168px]"
-                )}
+                onMouseEnter={() => setIsSpread(true)}
+                onMouseLeave={() => {
+                  if (!expandedId) setIsSpread(false);
+                }}
+                className="flex-1 overflow-y-auto px-6 py-6"
               >
-                {visibleAnnouncements.map((item, idx) => {
-                  const isExpanded = expandedId === item.id;
-                  const stackDepth = Math.min(idx, 3);
-                  const hiddenBehind = !isSpread && idx > 3;
+                <div
+                  className={cn(
+                    "relative transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]",
+                    isSpread ? "flex flex-col gap-3" : "min-h-[215px]"
+                  )}
+                >
+                  {ANNOUNCEMENTS.map((item, idx) => {
+                    const isExpanded = expandedId === item.id;
+                    const stackDepth = Math.min(idx, 3);
+                    const hiddenBehind = !isSpread && idx > 3;
 
-                  return (
-                    <div
-                      key={item.id}
-                      onClick={() => {
-                        if (!isSpread) {
-                          setIsSpread(true);
-                          return;
+                    return (
+                      <div
+                        key={item.id}
+                        onClick={() => {
+                          if (!isSpread) {
+                            setIsSpread(true);
+                            return;
+                          }
+                          setExpandedId((cur) => (cur === item.id ? null : item.id));
+                        }}
+                        style={
+                          isSpread
+                            ? undefined
+                            : {
+                                position: idx === 0 ? "relative" : "absolute",
+                                top: 0,
+                                left: 0,
+                                right: 0,
+                                zIndex: ANNOUNCEMENTS.length - idx,
+                                transform: `translateY(${stackDepth * 16}px) scale(${1 - stackDepth * 0.04})`,
+                                opacity: hiddenBehind ? 0 : 1 - stackDepth * 0.14,
+                                pointerEvents: hiddenBehind ? "none" : "auto",
+                              }
                         }
-                        setExpandedId((cur) => (cur === item.id ? null : item.id));
-                      }}
-                      style={
-                        isSpread
-                          ? undefined
-                          : {
-                              position: idx === 0 ? "relative" : "absolute",
-                              top: 0,
-                              left: 0,
-                              right: 0,
-                              zIndex: visibleAnnouncements.length - idx,
-                              transform: `translateY(${stackDepth * 12}px) scale(${1 - stackDepth * 0.045})`,
-                              opacity: hiddenBehind ? 0 : 1 - stackDepth * 0.14,
-                              pointerEvents: hiddenBehind ? "none" : "auto",
-                            }
-                      }
-                      className={cn(
-                        "rounded-2xl border border-border bg-popover text-popover-foreground p-4 shadow-xl transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] origin-top cursor-pointer select-none",
-                        isSpread && "hover:border-indigo-400/50 hover:shadow-md"
-                      )}
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="font-mono text-[11px] font-semibold text-foreground">
-                            {item.version}
-                          </span>
-                          <span className="text-[11px] text-muted-foreground">• {item.date}</span>
-                          {item.tag && (
-                            <span
-                              className={cn(
-                                "rounded-md px-1.5 py-0.5 text-[10px] font-semibold border",
-                                item.tagColor || "bg-muted text-foreground border-border"
-                              )}
-                            >
-                              {item.tag}
+                        className={cn(
+                          "rounded-2xl border border-border bg-card text-card-foreground p-4 shadow-lg transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] origin-top cursor-pointer",
+                          isSpread && "hover:border-indigo-400/50 hover:shadow-md"
+                        )}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono text-xs font-semibold text-foreground">
+                              {item.version}
                             </span>
-                          )}
+                            <span className="text-xs text-muted-foreground">•</span>
+                            <span className="text-xs font-medium text-muted-foreground">
+                              {item.date}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            {item.tag && (
+                              <span
+                                className={cn(
+                                  "rounded-md px-2 py-0.5 text-[10px] font-semibold border",
+                                  item.tagColor || "bg-muted text-foreground border-border"
+                                )}
+                              >
+                                {item.tag}
+                              </span>
+                            )}
+                            {isSpread && (
+                              <ChevronDown
+                                className={cn(
+                                  "h-4 w-4 text-muted-foreground transition-transform duration-200",
+                                  isExpanded && "rotate-180"
+                                )}
+                              />
+                            )}
+                          </div>
                         </div>
-                        <div className="flex items-center gap-1 shrink-0">
-                          {isSpread && (
-                            <ChevronDown
-                              className={cn(
-                                "h-3.5 w-3.5 text-muted-foreground transition-transform duration-200",
-                                isExpanded && "rotate-180"
-                              )}
-                            />
-                          )}
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              dismissOne(item.id);
-                            }}
-                            aria-label="Dismiss notification"
-                            className="rounded-md p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
-                          >
-                            <X className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      </div>
 
-                      <h3 className="mt-1.5 text-sm font-semibold text-foreground leading-snug">
-                        {item.title}
-                      </h3>
-                      <p className="mt-1 text-xs text-muted-foreground leading-relaxed line-clamp-2">
-                        {item.summary}
-                      </p>
+                        <h3 className="mt-2 text-sm font-semibold text-foreground leading-snug">
+                          {item.title}
+                        </h3>
+                        <p className="mt-1 text-xs text-muted-foreground leading-relaxed">
+                          {item.summary}
+                        </p>
 
-                      {/* Expanded highlights when clicked */}
-                      {isSpread && isExpanded && (
-                        <div className="mt-3 rounded-xl border border-border bg-muted/40 p-3 space-y-1.5 animate-fade-in">
-                          {item.highlights.map((highlight, hIdx) => {
-                            const [prefix, ...rest] = highlight.split(":");
-                            const body = rest.join(":");
-                            return (
-                              <div key={hIdx} className="flex items-start gap-2 text-xs text-foreground">
-                                <span className="flex h-1.5 w-1.5 rounded-full bg-foreground shrink-0 mt-1.5" />
-                                <div className="leading-relaxed">
-                                  {body ? (
-                                    <>
-                                      <strong className="font-semibold text-foreground">{prefix}:</strong>
-                                      <span className="text-muted-foreground">{body}</span>
-                                    </>
-                                  ) : (
-                                    <span className="text-muted-foreground">{highlight}</span>
-                                  )}
+                        {(isExpanded || (!isSpread && idx === 0)) && (
+                          <div className="mt-3 rounded-xl border border-border bg-background/80 p-3.5 space-y-2 animate-fade-in">
+                            {item.highlights.map((highlight, hIdx) => {
+                              const [prefix, ...rest] = highlight.split(":");
+                              const body = rest.join(":");
+                              return (
+                                <div key={hIdx} className="flex items-start gap-2.5 text-xs text-foreground">
+                                  <span className="flex h-1.5 w-1.5 rounded-full bg-foreground shrink-0 mt-1.5" />
+                                  <div className="leading-relaxed">
+                                    {body ? (
+                                      <>
+                                        <strong className="font-semibold text-foreground">{prefix}:</strong>
+                                        <span className="text-muted-foreground">{body}</span>
+                                      </>
+                                    ) : (
+                                      <span className="text-muted-foreground">{highlight}</span>
+                                    )}
+                                  </div>
                                 </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
 
-              {/* Footer when spread */}
-              {isSpread && (
-                <div className="flex justify-end">
-                  <Button
-                    variant="default"
-                    size="sm"
-                    className="h-8 rounded-xl px-4 text-xs font-medium shadow-md cursor-pointer"
-                    onClick={() => setIsOpen(false)}
-                  >
-                    Got it
-                  </Button>
-                </div>
-              )}
+              {/* Footer */}
+              <div className="border-t border-border bg-zinc-50/60 dark:bg-card px-6 py-3 flex items-center justify-between text-xs text-muted-foreground">
+                <span>Rihal Next Operations Platform</span>
+                <Button
+                  variant="default"
+                  size="sm"
+                  className="h-8 text-xs font-medium cursor-pointer"
+                  onClick={() => setIsOpen(false)}
+                >
+                  Got it
+                </Button>
+              </div>
             </div>
           </div>,
           document.body
