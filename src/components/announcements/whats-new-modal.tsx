@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { Sparkles, X } from "lucide-react";
+import { Sparkles, X, ChevronDown } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 
@@ -32,7 +32,7 @@ export const ANNOUNCEMENTS: AnnouncementItem[] = [
       "One-Click CSV Export: Filter today's rides by status and export clean spreadsheets directly from the live feed.",
     ],
     tag: "Latest Update",
-    tagColor: "bg-emerald-50 text-emerald-700 border-emerald-200",
+    tagColor: "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800/60",
   },
   {
     id: "v1.2611.24",
@@ -47,7 +47,7 @@ export const ANNOUNCEMENTS: AnnouncementItem[] = [
       "Live 'What's New' Feed: Instant access to system announcements, feature rollouts, and changelogs right from the top navigation bar.",
     ],
     tag: "User Management",
-    tagColor: "bg-indigo-50 text-indigo-700 border-indigo-200",
+    tagColor: "bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/60 dark:text-indigo-300 dark:border-indigo-800/60",
   },
   {
     id: "v1.2611.21",
@@ -61,7 +61,7 @@ export const ANNOUNCEMENTS: AnnouncementItem[] = [
       "Direct Mobile WebAPK: Configured public manifest and service worker delivery to eliminate browser shortcut fallbacks on Android.",
     ],
     tag: "PWA App",
-    tagColor: "bg-sky-50 text-sky-700 border-sky-200",
+    tagColor: "bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/60 dark:text-sky-300 dark:border-sky-800/60",
   },
   {
     id: "v1.2611.20",
@@ -75,7 +75,7 @@ export const ANNOUNCEMENTS: AnnouncementItem[] = [
       "Full Route Filenames: PDF exports automatically include complete pickup and destination routes in the filename.",
     ],
     tag: "Reporting",
-    tagColor: "bg-amber-50 text-amber-700 border-amber-200",
+    tagColor: "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800/60",
   },
   {
     id: "v1.2611.18",
@@ -89,7 +89,7 @@ export const ANNOUNCEMENTS: AnnouncementItem[] = [
       "Sanitized Visa Fields: Strips extraneous punctuation and trailing dashes from Umrah visa parsing.",
     ],
     tag: "AI & OCR",
-    tagColor: "bg-purple-50 text-purple-700 border-purple-200",
+    tagColor: "bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-950/60 dark:text-purple-300 dark:border-purple-800/60",
   },
 ];
 
@@ -99,6 +99,9 @@ export function WhatsNewButton() {
   const [isOpen, setIsOpen] = useState(false);
   const [hasUnread, setHasUnread] = useState(false);
   const [mounted, setMounted] = useState(false);
+  const [isSpread, setIsSpread] = useState(false);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [dismissedIds, setDismissedIds] = useState<string[]>([]);
 
   useEffect(() => {
     setMounted(true);
@@ -122,13 +125,29 @@ export function WhatsNewButton() {
   }, [isOpen]);
 
   const handleOpen = () => {
-    setIsOpen(true);
+    setIsOpen((prev) => !prev);
+    setIsSpread(false);
+    setExpandedId(null);
+    setDismissedIds([]);
     setHasUnread(false);
     try {
       localStorage.setItem("rihal_last_seen_announcement", LATEST_VERSION_ID);
     } catch {
       // Ignore
     }
+  };
+
+  const visibleAnnouncements = ANNOUNCEMENTS.filter((a) => !dismissedIds.includes(a.id));
+
+  const dismissOne = (id: string) => {
+    setDismissedIds((prev) => {
+      const next = [...prev, id];
+      if (next.length >= ANNOUNCEMENTS.length) {
+        setIsOpen(false);
+      }
+      return next;
+    });
+    if (expandedId === id) setExpandedId(null);
   };
 
   return (
@@ -139,7 +158,7 @@ export function WhatsNewButton() {
         title="What's New in Rihal Next"
         className={cn(
           "relative flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-all cursor-pointer border",
-          hasUnread
+          hasUnread || isOpen
             ? "text-foreground bg-muted border-border shadow-xs hover:bg-accent"
             : "text-muted-foreground hover:text-foreground hover:bg-muted border-transparent"
         )}
@@ -155,118 +174,192 @@ export function WhatsNewButton() {
         )}
       </button>
 
-      {/* Centered Modal Popup */}
+      {/* Hover-Spreading Toast Stack */}
       {mounted &&
         isOpen &&
         createPortal(
-          <div
-            onClick={() => setIsOpen(false)}
-            className="tallie-dashboard fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4 animate-fade-in"
-          >
+          <div className="tallie-dashboard fixed inset-0 z-50">
+            {/* Click-outside backdrop */}
             <div
-              onClick={(e) => e.stopPropagation()}
+              onClick={() => setIsOpen(false)}
+              className="fixed inset-0 bg-black/20 backdrop-blur-[1px] animate-fade-in"
+            />
+
+            {/* Floating Notification Stack */}
+            <div
               role="dialog"
               aria-modal="true"
               aria-labelledby="whats-new-title"
-              className="flex flex-col w-full max-w-xl max-h-[84vh] rounded-2xl bg-background text-foreground shadow-2xl border border-border overflow-hidden animate-slide-up"
+              onMouseEnter={() => setIsSpread(true)}
+              onMouseLeave={() => {
+                if (!expandedId) setIsSpread(false);
+              }}
+              className="fixed top-16 right-3 sm:right-6 z-10 w-[calc(100vw-1.5rem)] max-w-[410px] flex flex-col gap-2.5 animate-slide-up"
             >
-              {/* Header */}
-              <div className="flex items-center justify-between px-6 py-4 border-b border-border bg-background sticky top-0 z-10">
-                <div className="flex items-center gap-3">
-                  <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-muted text-foreground border border-border">
-                    <Sparkles className="h-4 w-4 text-(--live)" />
-                  </div>
-                  <div>
-                    <h2 id="whats-new-title" className="font-serif text-xl font-normal text-foreground leading-tight">
-                      What&apos;s New in Rihal Next
-                    </h2>
-                    <p className="text-xs text-muted-foreground">
-                      Product updates, design improvements &amp; release notes
-                    </p>
-                  </div>
+              {/* Stack Header Pill */}
+              <div className="flex items-center justify-between rounded-xl border border-border bg-popover/95 backdrop-blur-md px-3.5 py-2 shadow-lg">
+                <div className="flex items-center gap-2">
+                  <Sparkles className="h-3.5 w-3.5 text-(--live)" />
+                  <h2 id="whats-new-title" className="text-xs font-semibold text-foreground">
+                    What&apos;s New ({visibleAnnouncements.length})
+                  </h2>
+                  {!isSpread && visibleAnnouncements.length > 1 && (
+                    <span className="hidden sm:inline text-[11px] text-muted-foreground">
+                      • Hover to spread
+                    </span>
+                  )}
                 </div>
-
-                <button
-                  onClick={() => setIsOpen(false)}
-                  className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
-                  aria-label="Close"
-                >
-                  <X className="h-4 w-4" />
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setIsSpread((s) => !s)}
+                    className="rounded-md px-2 py-0.5 text-[11px] font-medium text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
+                  >
+                    {isSpread ? "Stack" : "Spread"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsOpen(false)}
+                    className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
+                    aria-label="Close notifications"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
               </div>
 
-              {/* Scrollable Updates Content */}
-              <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5 divide-y divide-border">
-                {ANNOUNCEMENTS.map((item, idx) => (
-                  <div key={item.id} className={cn("space-y-3", idx > 0 ? "pt-5" : "")}>
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono text-xs font-semibold text-foreground">
-                          {item.version}
-                        </span>
-                        <span className="text-xs text-muted-foreground">•</span>
-                        <span className="text-xs font-medium text-muted-foreground">
-                          {item.date}
-                        </span>
-                      </div>
-                      {item.tag && (
-                        <span
-                          className={cn(
-                            "rounded-md px-2 py-0.5 text-[10px] font-semibold border",
-                            item.tagColor || "bg-muted text-foreground border-border"
-                          )}
-                        >
-                          {item.tag}
-                        </span>
-                      )}
-                    </div>
+              {/* Toast Stack Container */}
+              <div
+                className={cn(
+                  "relative transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]",
+                  isSpread
+                    ? "flex flex-col gap-2.5 max-h-[74vh] overflow-y-auto pr-0.5 pb-1"
+                    : "min-h-[168px]"
+                )}
+              >
+                {visibleAnnouncements.map((item, idx) => {
+                  const isExpanded = expandedId === item.id;
+                  const stackDepth = Math.min(idx, 3);
+                  const hiddenBehind = !isSpread && idx > 3;
 
-                    <div>
-                      <h3 className="text-sm font-semibold text-foreground leading-snug">
+                  return (
+                    <div
+                      key={item.id}
+                      onClick={() => {
+                        if (!isSpread) {
+                          setIsSpread(true);
+                          return;
+                        }
+                        setExpandedId((cur) => (cur === item.id ? null : item.id));
+                      }}
+                      style={
+                        isSpread
+                          ? undefined
+                          : {
+                              position: idx === 0 ? "relative" : "absolute",
+                              top: 0,
+                              left: 0,
+                              right: 0,
+                              zIndex: visibleAnnouncements.length - idx,
+                              transform: `translateY(${stackDepth * 12}px) scale(${1 - stackDepth * 0.045})`,
+                              opacity: hiddenBehind ? 0 : 1 - stackDepth * 0.14,
+                              pointerEvents: hiddenBehind ? "none" : "auto",
+                            }
+                      }
+                      className={cn(
+                        "rounded-2xl border border-border bg-popover text-popover-foreground p-4 shadow-xl transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] origin-top cursor-pointer select-none",
+                        isSpread && "hover:border-indigo-400/50 hover:shadow-md"
+                      )}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-mono text-[11px] font-semibold text-foreground">
+                            {item.version}
+                          </span>
+                          <span className="text-[11px] text-muted-foreground">• {item.date}</span>
+                          {item.tag && (
+                            <span
+                              className={cn(
+                                "rounded-md px-1.5 py-0.5 text-[10px] font-semibold border",
+                                item.tagColor || "bg-muted text-foreground border-border"
+                              )}
+                            >
+                              {item.tag}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          {isSpread && (
+                            <ChevronDown
+                              className={cn(
+                                "h-3.5 w-3.5 text-muted-foreground transition-transform duration-200",
+                                isExpanded && "rotate-180"
+                              )}
+                            />
+                          )}
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              dismissOne(item.id);
+                            }}
+                            aria-label="Dismiss notification"
+                            className="rounded-md p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+
+                      <h3 className="mt-1.5 text-sm font-semibold text-foreground leading-snug">
                         {item.title}
                       </h3>
-                      <p className="mt-1 text-xs text-muted-foreground leading-relaxed">
+                      <p className="mt-1 text-xs text-muted-foreground leading-relaxed line-clamp-2">
                         {item.summary}
                       </p>
-                    </div>
 
-                    <div className="rounded-xl border border-border bg-zinc-50/70 dark:bg-card p-3.5 space-y-2">
-                      {item.highlights.map((highlight, hIdx) => {
-                        const [prefix, ...rest] = highlight.split(":");
-                        const body = rest.join(":");
-                        return (
-                          <div key={hIdx} className="flex items-start gap-2.5 text-xs text-foreground">
-                            <span className="flex h-1.5 w-1.5 rounded-full bg-foreground shrink-0 mt-1.5" />
-                            <div className="leading-relaxed">
-                              {body ? (
-                                <>
-                                  <strong className="font-semibold text-foreground">{prefix}:</strong>
-                                  <span className="text-muted-foreground">{body}</span>
-                                </>
-                              ) : (
-                                <span className="text-muted-foreground">{highlight}</span>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })}
+                      {/* Expanded highlights when clicked */}
+                      {isSpread && isExpanded && (
+                        <div className="mt-3 rounded-xl border border-border bg-muted/40 p-3 space-y-1.5 animate-fade-in">
+                          {item.highlights.map((highlight, hIdx) => {
+                            const [prefix, ...rest] = highlight.split(":");
+                            const body = rest.join(":");
+                            return (
+                              <div key={hIdx} className="flex items-start gap-2 text-xs text-foreground">
+                                <span className="flex h-1.5 w-1.5 rounded-full bg-foreground shrink-0 mt-1.5" />
+                                <div className="leading-relaxed">
+                                  {body ? (
+                                    <>
+                                      <strong className="font-semibold text-foreground">{prefix}:</strong>
+                                      <span className="text-muted-foreground">{body}</span>
+                                    </>
+                                  ) : (
+                                    <span className="text-muted-foreground">{highlight}</span>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
 
-              {/* Footer */}
-              <div className="border-t border-border bg-zinc-50/60 dark:bg-card px-6 py-3 flex items-center justify-between text-xs text-muted-foreground">
-                <span>Rihal Next Operations Platform</span>
-                <Button
-                  variant="default"
-                  size="sm"
-                  className="h-8 text-xs font-medium cursor-pointer"
-                  onClick={() => setIsOpen(false)}
-                >
-                  Got it
-                </Button>
-              </div>
+              {/* Footer when spread */}
+              {isSpread && (
+                <div className="flex justify-end">
+                  <Button
+                    variant="default"
+                    size="sm"
+                    className="h-8 rounded-xl px-4 text-xs font-medium shadow-md cursor-pointer"
+                    onClick={() => setIsOpen(false)}
+                  >
+                    Got it
+                  </Button>
+                </div>
+              )}
             </div>
           </div>,
           document.body

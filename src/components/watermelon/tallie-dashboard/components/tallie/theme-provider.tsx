@@ -5,10 +5,17 @@ import {
   useEffect,
   useMemo,
   useState,
+  type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from "react";
+import { flushSync } from "react-dom";
 
 export type Theme = "dark" | "light" | "system";
+
+type ThemeOrigin =
+  | { clientX: number; clientY: number }
+  | ReactMouseEvent<HTMLElement>
+  | undefined;
 
 type ThemeProviderProps = {
   children: ReactNode;
@@ -19,7 +26,7 @@ type ThemeProviderProps = {
 type ThemeProviderState = {
   theme: Theme;
   resolvedTheme: "dark" | "light";
-  setTheme: (theme: Theme) => void;
+  setTheme: (theme: Theme, origin?: ThemeOrigin) => void;
 };
 
 const ThemeProviderContext = createContext<ThemeProviderState | null>(null);
@@ -67,11 +74,69 @@ export function ThemeProvider({
   }, []);
 
   const setTheme = useCallback(
-    (nextTheme: Theme) => {
-      localStorage.setItem(storageKey, nextTheme);
-      setThemeState(nextTheme);
+    (nextTheme: Theme, origin?: ThemeOrigin) => {
+      const nextResolved = nextTheme === "system" ? getSystemTheme() : nextTheme;
+      const applyTheme = () => {
+        localStorage.setItem(storageKey, nextTheme);
+        const root = document.documentElement;
+        root.classList.remove("light", "dark");
+        root.classList.add(nextResolved);
+        setThemeState(nextTheme);
+      };
+
+      const doc = document as Document & {
+        startViewTransition?: (cb: () => void) => {
+          ready: Promise<void>;
+        };
+      };
+
+      const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (!doc.startViewTransition || reducedMotion || nextResolved === resolvedTheme) {
+        applyTheme();
+        return;
+      }
+
+      const x =
+        origin && "clientX" in origin && origin.clientX > 0
+          ? origin.clientX
+          : 44;
+      const y =
+        origin && "clientY" in origin && origin.clientY > 0
+          ? origin.clientY
+          : window.innerHeight - 96;
+
+      const endRadius = Math.hypot(
+        Math.max(x, window.innerWidth - x),
+        Math.max(y, window.innerHeight - y)
+      );
+
+      const transition = doc.startViewTransition(() => {
+        flushSync(() => {
+          applyTheme();
+        });
+      });
+
+      transition.ready
+        .then(() => {
+          document.documentElement.animate(
+            {
+              clipPath: [
+                `circle(0px at ${x}px ${y}px)`,
+                `circle(${endRadius}px at ${x}px ${y}px)`,
+              ],
+            },
+            {
+              duration: 520,
+              easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+              pseudoElement: "::view-transition-new(root)",
+            }
+          );
+        })
+        .catch(() => {
+          // Ignore view transition abort errors
+        });
     },
-    [storageKey],
+    [storageKey, resolvedTheme],
   );
 
   const value = useMemo(

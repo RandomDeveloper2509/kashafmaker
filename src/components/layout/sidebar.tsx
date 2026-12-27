@@ -200,7 +200,7 @@ export function Sidebar({ userName }: { userName?: string }) {
             <SidebarMenuButton
               tooltip={isDark ? "Light Mode" : "Dark Mode"}
               className={menuButtonClassName}
-              onClick={() => setTheme(isDark ? "light" : "dark")}
+              onClick={(e) => setTheme(isDark ? "light" : "dark", e)}
             >
               <ToggleIcon pressed={isDark} />
               <span>{isDark ? "Light Mode" : "Dark Mode"}</span>
