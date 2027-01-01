@@ -8,26 +8,52 @@ interface AiVisaPayload {
   visaType?: string;
 }
 
-// ---- Multi-key rotation for Gemini ----
+// ---- Multi-key rotation & cooldown for Gemini & Groq ----
 // Supports GEMINI_API_KEYS=key1,key2,key3 (comma-separated) OR single GEMINI_API_KEY.
-// Round-robin through keys so each key gets its own rate limit window.
+// Supports GROQ_API_KEYS=key1,key2,key3 (comma-separated) OR single GROQ_API_KEY.
+// Round-robins through healthy keys, skips keys on temporary cooldown (429/503/timeout),
+// and fails over to the next key automatically within the same scan.
 let geminiKeyIndex = 0;
+let groqKeyIndex = 0;
+const keyCooldownUntil = new Map<string, number>();
 
-function getGeminiKeys(): string[] {
-  const multi = (process.env.GEMINI_API_KEYS || "").trim();
-  if (multi) {
-    return multi.split(",").map((k) => k.trim()).filter(Boolean);
-  }
-  const single = (process.env.GEMINI_API_KEY || process.env.NEXT_PUBLIC_GEMINI_API_KEY || "").trim();
-  return single ? [single] : [];
+function parseKeyList(multiEnv: string | undefined, singleEnv: string | undefined, fallbackEnv?: string): string[] {
+  const multi = (multiEnv || "").trim();
+  const single = (singleEnv || "").trim();
+  const fallback = (fallbackEnv || "").trim();
+  const combined = [multi, single, fallback].filter(Boolean).join(",");
+  return [...new Set(combined.split(",").map((k) => k.trim()).filter(Boolean))];
 }
 
-function nextGeminiKey(): string | null {
-  const keys = getGeminiKeys();
-  if (keys.length === 0) return null;
-  const key = keys[geminiKeyIndex % keys.length];
-  geminiKeyIndex++;
-  return key;
+function getOrderedHealthyKeys(keys: string[], cursorRef: { get: () => number; set: (v: number) => void }): string[] {
+  if (keys.length === 0) return [];
+  const start = cursorRef.get() % keys.length;
+  cursorRef.set(cursorRef.get() + 1);
+  const rotated = [...keys.slice(start), ...keys.slice(0, start)];
+  const now = Date.now();
+  const healthy = rotated.filter((k) => (keyCooldownUntil.get(k) ?? 0) <= now);
+  // If all keys are in cooldown, still return rotated so we can try
+  return healthy.length > 0 ? healthy : rotated;
+}
+
+function markKeyCooldown(key: string, ms = 45000) {
+  keyCooldownUntil.set(key, Date.now() + ms);
+}
+
+function getGeminiKeys(): string[] {
+  return parseKeyList(
+    process.env.GEMINI_API_KEYS,
+    process.env.GEMINI_API_KEY,
+    process.env.NEXT_PUBLIC_GEMINI_API_KEY
+  );
+}
+
+function getGroqKeys(): string[] {
+  return parseKeyList(
+    process.env.GROQ_API_KEYS,
+    process.env.GROQ_API_KEY,
+    process.env.NEXT_PUBLIC_GROQ_API_KEY
+  );
 }
 
 // Groq model for vision & text
@@ -64,109 +90,123 @@ Return a valid JSON object with exactly these 4 keys:
 If any field is missing or unreadable, set its value to "".`;
 
 async function callGemini(
-  geminiKey: string,
+  geminiKeys: string[],
   mimeType: string,
   base64Data: string,
   prompt: string
 ): Promise<{ payload: AiVisaPayload | null; error: string }> {
   let lastError = "";
-  for (const model of GEMINI_MODELS) {
-    try {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${geminiKey}`;
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 12000);
+  for (const geminiKey of geminiKeys) {
+    for (const model of GEMINI_MODELS) {
+      try {
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${geminiKey}`;
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 8500);
 
-      const response = await fetch(url, {
-        method: "POST",
-        signal: controller.signal,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [
-            {
-              parts: [
-                { text: prompt },
-                { inline_data: { mime_type: mimeType, data: base64Data } },
-              ],
+        const response = await fetch(url, {
+          method: "POST",
+          signal: controller.signal,
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [
+              {
+                parts: [
+                  { text: prompt },
+                  { inline_data: { mime_type: mimeType, data: base64Data } },
+                ],
+              },
+            ],
+            generationConfig: {
+              response_mime_type: "application/json",
+              temperature: 0.1,
             },
-          ],
-          generationConfig: {
-            response_mime_type: "application/json",
-            temperature: 0.1,
-          },
-        }),
-      });
+          }),
+        });
 
-      clearTimeout(timeout);
+        clearTimeout(timeout);
 
-      if (response.ok) {
-        const data = await response.json();
-        const rawJsonText = data.candidates?.[0]?.content?.parts?.[0]?.text;
-        if (rawJsonText) {
-          const parsed = JSON.parse(rawJsonText);
-          if (parsed && (parsed.fullName || parsed.passportNumber)) {
-            return { payload: parsed, error: "" };
+        if (response.ok) {
+          const data = await response.json();
+          const rawJsonText = data.candidates?.[0]?.content?.parts?.[0]?.text;
+          if (rawJsonText) {
+            const parsed = JSON.parse(rawJsonText);
+            if (parsed && (parsed.fullName || parsed.passportNumber)) {
+              return { payload: parsed, error: "" };
+            }
+          }
+        } else {
+          const errBody = await response.text().catch(() => response.statusText);
+          lastError = `Gemini (${model}) HTTP ${response.status}: ${errBody.slice(0, 180)}`;
+          console.warn("[ai-vision]", lastError);
+          if (response.status === 429 || response.status === 403 || response.status === 401) {
+            markKeyCooldown(geminiKey, 60000);
+            break;
           }
         }
-      } else {
-        const errBody = await response.text().catch(() => response.statusText);
-        lastError = `Gemini (${model}) HTTP ${response.status}: ${errBody.slice(0, 180)}`;
+      } catch (err) {
+        lastError = `Gemini (${model}): ${err instanceof Error ? err.message : String(err)}`;
         console.warn("[ai-vision]", lastError);
+        markKeyCooldown(geminiKey, 20000);
       }
-    } catch (err) {
-      lastError = `Gemini (${model}): ${err instanceof Error ? err.message : String(err)}`;
-      console.warn("[ai-vision]", lastError);
     }
   }
   return { payload: null, error: lastError };
 }
 
 async function callGroq(
-  groqKey: string,
+  groqKeys: string[],
   content: Array<Record<string, unknown>> | string
 ): Promise<{ payload: AiVisaPayload | null; error: string }> {
-  try {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 8000);
+  let lastError = "";
+  for (const groqKey of groqKeys) {
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 8500);
 
-    const groqRes = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-      method: "POST",
-      signal: controller.signal,
-      headers: {
-        Authorization: `Bearer ${groqKey}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        model: GROQ_MODEL,
-        messages: [{ role: "user", content }],
-        response_format: { type: "json_object" },
-        temperature: 0.1,
-        max_tokens: 400,
-      }),
-    });
+      const groqRes = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+        method: "POST",
+        signal: controller.signal,
+        headers: {
+          Authorization: `Bearer ${groqKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          model: GROQ_MODEL,
+          messages: [{ role: "user", content }],
+          response_format: { type: "json_object" },
+          temperature: 0.1,
+          max_tokens: 400,
+        }),
+      });
 
-    clearTimeout(timeout);
+      clearTimeout(timeout);
 
-    if (groqRes.ok) {
-      const data = await groqRes.json();
-      const text = data.choices?.[0]?.message?.content;
-      if (text) {
-        const parsed = JSON.parse(text);
-        if (parsed && (parsed.fullName || parsed.passportNumber)) {
-          return { payload: parsed, error: "" };
+      if (groqRes.ok) {
+        const data = await groqRes.json();
+        const text = data.choices?.[0]?.message?.content;
+        if (text) {
+          const parsed = JSON.parse(text);
+          if (parsed && (parsed.fullName || parsed.passportNumber)) {
+            return { payload: parsed, error: "" };
+          }
         }
+        lastError = "Groq returned empty payload";
+        continue;
       }
-      return { payload: null, error: "Groq returned empty payload" };
-    }
 
-    const errBody = await groqRes.text().catch(() => groqRes.statusText);
-    const error = `Groq HTTP ${groqRes.status}: ${errBody.slice(0, 150)}`;
-    console.warn("[ai-vision]", error);
-    return { payload: null, error };
-  } catch (err) {
-    const error = `Groq: ${err instanceof Error ? err.message : String(err)}`;
-    console.warn("[ai-vision]", error);
-    return { payload: null, error };
+      const errBody = await groqRes.text().catch(() => groqRes.statusText);
+      lastError = `Groq HTTP ${groqRes.status}: ${errBody.slice(0, 150)}`;
+      console.warn("[ai-vision]", lastError);
+      if (groqRes.status === 429 || groqRes.status === 403 || groqRes.status === 401) {
+        markKeyCooldown(groqKey, 60000);
+      }
+    } catch (err) {
+      lastError = `Groq: ${err instanceof Error ? err.message : String(err)}`;
+      console.warn("[ai-vision]", lastError);
+      markKeyCooldown(groqKey, 20000);
+    }
   }
+  return { payload: null, error: lastError };
 }
 
 export async function aiExtractVisa(input: {
@@ -181,14 +221,17 @@ export async function aiExtractVisa(input: {
     return null;
   }
 
-  const groqKey = (
-    process.env.GROQ_API_KEY ||
-    process.env.NEXT_PUBLIC_GROQ_API_KEY
-  )?.trim();
+  const groqKeys = getOrderedHealthyKeys(getGroqKeys(), {
+    get: () => groqKeyIndex,
+    set: (v) => { groqKeyIndex = v; },
+  });
 
-  const geminiKey = nextGeminiKey();
+  const geminiKeys = getOrderedHealthyKeys(getGeminiKeys(), {
+    get: () => geminiKeyIndex,
+    set: (v) => { geminiKeyIndex = v; },
+  });
 
-  if (!groqKey && !geminiKey) return null;
+  if (groqKeys.length === 0 && geminiKeys.length === 0) return null;
   try {
     let mimeType = (input.mimeType || "").toLowerCase();
     let fileBuffer = Buffer.from(input.buffer);
@@ -230,30 +273,30 @@ export async function aiExtractVisa(input: {
 
     if (mimeType === "application/pdf") {
       // 1. Primary for PDFs: Gemini native PDF vision (reads layout + images + MRZ)
-      if (geminiKey) {
-        const res = await callGemini(geminiKey, mimeType, base64Data, EXTRACTION_PROMPT);
+      if (geminiKeys.length > 0) {
+        const res = await callGemini(geminiKeys, mimeType, base64Data, EXTRACTION_PROMPT);
         payload = res.payload;
         lastError = res.error;
       }
 
       // 2. Fallback for PDFs: send extracted PDF text to Groq LLM if Gemini failed/unavailable
-      if ((!payload || (!payload.fullName && !payload.passportNumber)) && groqKey && input.extractedText?.trim()) {
+      if ((!payload || (!payload.fullName && !payload.passportNumber)) && groqKeys.length > 0 && input.extractedText?.trim()) {
         const textPrompt = `${EXTRACTION_PROMPT}\n\nHere is the raw text extracted from the PDF:\n---\n${input.extractedText.slice(0, 6000)}\n---`;
-        const res = await callGroq(groqKey, textPrompt);
+        const res = await callGroq(groqKeys, textPrompt);
         payload = res.payload;
         lastError = res.error || lastError;
       }
     } else if (mimeType.startsWith("image/")) {
       // 1. Primary for images: Gemini Vision (highest accuracy on bilingual visas & MRZ)
-      if (geminiKey) {
-        const res = await callGemini(geminiKey, mimeType, base64Data, EXTRACTION_PROMPT);
+      if (geminiKeys.length > 0) {
+        const res = await callGemini(geminiKeys, mimeType, base64Data, EXTRACTION_PROMPT);
         payload = res.payload;
         lastError = res.error;
       }
 
       // 2. Fallback for images: Groq Vision
-      if ((!payload || (!payload.fullName && !payload.passportNumber)) && groqKey) {
-        const res = await callGroq(groqKey, [
+      if ((!payload || (!payload.fullName && !payload.passportNumber)) && groqKeys.length > 0) {
+        const res = await callGroq(groqKeys, [
           { type: "text", text: EXTRACTION_PROMPT },
           { type: "image_url", image_url: { url: `data:${mimeType};base64,${base64Data}` } },
         ]);

@@ -122,8 +122,8 @@ export function VisaImportButton({
     const controller = new AbortController();
     const signal = controller.signal;
 
-    // Hard timeout: auto-abort after 25s so multi-provider AI extraction never hangs indefinitely
-    const hardTimeout = setTimeout(() => controller.abort(), 25000);
+    // Hard timeout: auto-abort after 45s so key failover / OCR fallback never gets cut off mid-flight
+    const hardTimeout = setTimeout(() => controller.abort(), 45000);
 
     // Mark as scanning, store controller
     setScans((prev) =>
