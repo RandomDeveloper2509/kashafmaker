@@ -13,9 +13,10 @@ interface AiVisaPayload {
 // Supports GROQ_API_KEYS=key1,key2,key3 (comma-separated) OR single GROQ_API_KEY.
 // Round-robins through healthy keys, skips keys on temporary cooldown (429/503/timeout),
 // and fails over to the next key automatically within the same scan.
-let geminiKeyIndex = 0;
-let groqKeyIndex = 0;
+let providerSlotIndex = 0;
 const keyCooldownUntil = new Map<string, number>();
+
+type ProviderSlot = { provider: "gemini" | "groq"; key: string };
 
 function parseKeyList(multiEnv: string | undefined, singleEnv: string | undefined, fallbackEnv?: string): string[] {
   const multi = (multiEnv || "").trim();
@@ -25,15 +26,27 @@ function parseKeyList(multiEnv: string | undefined, singleEnv: string | undefine
   return [...new Set(combined.split(",").map((k) => k.trim()).filter(Boolean))];
 }
 
-function getOrderedHealthyKeys(keys: string[], cursorRef: { get: () => number; set: (v: number) => void }): string[] {
-  if (keys.length === 0) return [];
-  const start = cursorRef.get() % keys.length;
-  cursorRef.set(cursorRef.get() + 1);
-  const rotated = [...keys.slice(start), ...keys.slice(0, start)];
+/**
+ * Interleaves Gemini and Groq keys (e.g. G1, Q1, G2, Q2) and rotates the starting slot
+ * on every scan so an 8-visa batch uses each of 4 keys ~2 times instead of hammering one provider.
+ */
+function getRotatedProviderSlots(geminiKeys: string[], groqKeys: string[]): ProviderSlot[] {
+  const interleaved: ProviderSlot[] = [];
+  const maxLen = Math.max(geminiKeys.length, groqKeys.length);
+  for (let i = 0; i < maxLen; i++) {
+    if (i < geminiKeys.length) interleaved.push({ provider: "gemini", key: geminiKeys[i] });
+    if (i < groqKeys.length) interleaved.push({ provider: "groq", key: groqKeys[i] });
+  }
+  if (interleaved.length === 0) return [];
+
+  const start = providerSlotIndex % interleaved.length;
+  providerSlotIndex++;
+  const rotated = [...interleaved.slice(start), ...interleaved.slice(0, start)];
+
   const now = Date.now();
-  const healthy = rotated.filter((k) => (keyCooldownUntil.get(k) ?? 0) <= now);
-  // If all keys are in cooldown, still return rotated so we can try
-  return healthy.length > 0 ? healthy : rotated;
+  const healthy = rotated.filter((s) => (keyCooldownUntil.get(s.key) ?? 0) <= now);
+  const cooling = rotated.filter((s) => (keyCooldownUntil.get(s.key) ?? 0) > now);
+  return [...healthy, ...cooling];
 }
 
 function markKeyCooldown(key: string, ms = 45000) {
@@ -221,17 +234,11 @@ export async function aiExtractVisa(input: {
     return null;
   }
 
-  const groqKeys = getOrderedHealthyKeys(getGroqKeys(), {
-    get: () => groqKeyIndex,
-    set: (v) => { groqKeyIndex = v; },
-  });
+  const geminiKeys = getGeminiKeys();
+  const groqKeys = getGroqKeys();
+  const slots = getRotatedProviderSlots(geminiKeys, groqKeys);
 
-  const geminiKeys = getOrderedHealthyKeys(getGeminiKeys(), {
-    get: () => geminiKeyIndex,
-    set: (v) => { geminiKeyIndex = v; },
-  });
-
-  if (groqKeys.length === 0 && geminiKeys.length === 0) return null;
+  if (slots.length === 0) return null;
   try {
     let mimeType = (input.mimeType || "").toLowerCase();
     let fileBuffer = Buffer.from(input.buffer);
@@ -271,37 +278,38 @@ export async function aiExtractVisa(input: {
     let payload: AiVisaPayload | null = null;
     let lastError = "";
 
-    if (mimeType === "application/pdf") {
-      // 1. Primary for PDFs: Gemini native PDF vision (reads layout + images + MRZ)
-      if (geminiKeys.length > 0) {
-        const res = await callGemini(geminiKeys, mimeType, base64Data, EXTRACTION_PROMPT);
-        payload = res.payload;
-        lastError = res.error;
-      }
+    const canGroqHandlePdf = Boolean(input.extractedText?.trim());
+    const groqTextPrompt = canGroqHandlePdf
+      ? `${EXTRACTION_PROMPT}\n\nHere is the raw text extracted from the PDF:\n---\n${input.extractedText!.slice(0, 6000)}\n---`
+      : "";
 
-      // 2. Fallback for PDFs: send extracted PDF text to Groq LLM if Gemini failed/unavailable
-      if ((!payload || (!payload.fullName && !payload.passportNumber)) && groqKeys.length > 0 && input.extractedText?.trim()) {
-        const textPrompt = `${EXTRACTION_PROMPT}\n\nHere is the raw text extracted from the PDF:\n---\n${input.extractedText.slice(0, 6000)}\n---`;
-        const res = await callGroq(groqKeys, textPrompt);
-        payload = res.payload;
+    for (const slot of slots) {
+      if (slot.provider === "gemini") {
+        const res = await callGemini([slot.key], mimeType, base64Data, EXTRACTION_PROMPT);
+        if (res.payload && (res.payload.fullName || res.payload.passportNumber)) {
+          payload = res.payload;
+          break;
+        }
         lastError = res.error || lastError;
-      }
-    } else if (mimeType.startsWith("image/")) {
-      // 1. Primary for images: Gemini Vision (highest accuracy on bilingual visas & MRZ)
-      if (geminiKeys.length > 0) {
-        const res = await callGemini(geminiKeys, mimeType, base64Data, EXTRACTION_PROMPT);
-        payload = res.payload;
-        lastError = res.error;
-      }
-
-      // 2. Fallback for images: Groq Vision
-      if ((!payload || (!payload.fullName && !payload.passportNumber)) && groqKeys.length > 0) {
-        const res = await callGroq(groqKeys, [
-          { type: "text", text: EXTRACTION_PROMPT },
-          { type: "image_url", image_url: { url: `data:${mimeType};base64,${base64Data}` } },
-        ]);
-        payload = res.payload;
-        lastError = res.error || lastError;
+      } else if (slot.provider === "groq") {
+        if (mimeType === "application/pdf" && canGroqHandlePdf) {
+          const res = await callGroq([slot.key], groqTextPrompt);
+          if (res.payload && (res.payload.fullName || res.payload.passportNumber)) {
+            payload = res.payload;
+            break;
+          }
+          lastError = res.error || lastError;
+        } else if (mimeType.startsWith("image/")) {
+          const res = await callGroq([slot.key], [
+            { type: "text", text: EXTRACTION_PROMPT },
+            { type: "image_url", image_url: { url: `data:${mimeType};base64,${base64Data}` } },
+          ]);
+          if (res.payload && (res.payload.fullName || res.payload.passportNumber)) {
+            payload = res.payload;
+            break;
+          }
+          lastError = res.error || lastError;
+        }
       }
     }
 
