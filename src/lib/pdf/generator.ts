@@ -617,16 +617,60 @@ async function drawPage1Contract(
     page.pushOperators(...ops);
   };
 
+  const drawBidiTextWithGPOS = (
+    text: string,
+    startX: number,
+    startY: number,
+    size: number,
+    font: PDFFont,
+    textColor = color
+  ) => {
+    if (!text) return;
+    // Pure Arabic or pure English: render directly without splitting
+    if (!containsArabic(text) || !/[A-Za-z]/.test(text)) {
+      drawTextWithGPOS(text, startX, startY, size, font, textColor);
+      return;
+    }
+
+    // Split mixed Arabic + Latin text into pure runs so fontkit shapes Arabic RTL
+    // and Latin LTR without mirroring English words like "and 1 Members".
+    const segments: Array<{ text: string; width: number }> = [];
+    const latinRunRegex = /[A-Za-z0-9]+(?:[A-Za-z0-9\s.,'&/-]*[A-Za-z0-9]+)?/g;
+    let lastIndex = 0;
+    let match: RegExpExecArray | null;
+    while ((match = latinRunRegex.exec(text)) !== null) {
+      if (match.index > lastIndex) {
+        const before = text.slice(lastIndex, match.index);
+        if (before) segments.push({ text: before, width: font.widthOfTextAtSize(before, size) });
+      }
+      const latin = match[0];
+      segments.push({ text: latin, width: font.widthOfTextAtSize(latin, size) });
+      lastIndex = match.index + latin.length;
+    }
+    if (lastIndex < text.length) {
+      const tail = text.slice(lastIndex);
+      if (tail) segments.push({ text: tail, width: font.widthOfTextAtSize(tail, size) });
+    }
+
+    const totalW = segments.reduce((sum, s) => sum + s.width, 0);
+    // Lay segments out right-to-left (RTL reading order) inside [startX, startX + totalW]
+    let cursorRight = startX + totalW;
+    for (const seg of segments) {
+      cursorRight -= seg.width;
+      drawTextWithGPOS(seg.text, cursorRight, startY, size, font, textColor);
+    }
+  };
+
   const drawRTL = (text: string, y: number, fontSize = 12, font = regularFont) => {
     const fixed = fixArabicNumbers(text);
     const w = font.widthOfTextAtSize(fixed, fontSize);
-    drawTextWithGPOS(fixed, rightMargin - w, y, fontSize, font);
+    drawBidiTextWithGPOS(fixed, rightMargin - w, y, fontSize, font);
   };
 
   const drawCenter = (text: string, y: number, fontSize = 20, font = boldFont) => {
     const fixed = fixArabicNumbers(text);
     const w = font.widthOfTextAtSize(fixed, fontSize);
-    drawTextWithGPOS(fixed, (pageWidth - w) / 2, y, fontSize, font);
+    drawBidiTextWithGPOS(fixed, (pageWidth - w) / 2, y, fontSize, font);
   };
 
   const drawLabelValue = (
@@ -651,7 +695,7 @@ async function drawPage1Contract(
         valW = regularFont.widthOfTextAtSize(fixedVal, valSize);
       }
       const valX = labelX - 8 - valW;
-      drawTextWithGPOS(fixedVal, valX, y, valSize, regularFont);
+      drawBidiTextWithGPOS(fixedVal, valX, y, valSize, regularFont);
     }
   };
 
