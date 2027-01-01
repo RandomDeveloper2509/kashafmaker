@@ -725,12 +725,22 @@ async function drawPage1Contract(
   drawRTL("الطرف ألاول : مؤسسة نور بصيرتي للنقليات / رقم س.ت: ٧٠٣٧٨٥٦٦٦٨", curY);
   curY -= 18;
 
-  const secondParty =
+  let secondParty =
     context.third_party ||
     (context.passengers?.[0]?.passenger_name
       ? context.passengers[0].passenger_name +
-        (context.passengers.length > 1 ? ` and ${context.passengers.length - 1} Members` : "")
+        (context.passengers.length > 1
+          ? containsArabic(context.passengers[0].passenger_name)
+            ? ` و ${context.passengers.length - 1} ${context.passengers.length - 1 === 1 ? "مرافق" : "مرافقين"}`
+            : ` and ${context.passengers.length - 1} Members`
+          : "")
       : "");
+  if (secondParty && containsArabic(secondParty)) {
+    secondParty = secondParty.replace(/\s+and\s+(\d+)\s+Members?\s*$/i, (_m, n) => {
+      const count = parseInt(n, 10);
+      return ` و ${n} ${count === 1 ? "مرافق" : "مرافقين"}`;
+    });
+  }
   drawLabelValue("الطرف الثاني :", secondParty, curY, rightMargin, 350);
 
   // 5. Paragraph 2 (2 lines)

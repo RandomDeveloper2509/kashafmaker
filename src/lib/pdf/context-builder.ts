@@ -113,8 +113,16 @@ export function buildKashafContext(
       gender: p.gender || undefined,
       visa_type: p.visaType || undefined,
     })),
-    third_party: passengers.length > 0 
-      ? `${passengers[0].fullName}${passengers.length > 1 ? ` and ${passengers.length - 1} Members` : ''}`
+    third_party: passengers.length > 0
+      ? (() => {
+          const leadName = passengers[0].fullName || "";
+          const extra = passengers.length - 1;
+          if (extra <= 0) return leadName;
+          if (/[\u0600-\u06FF]/.test(leadName)) {
+            return `${leadName} و ${extra} ${extra === 1 ? "مرافق" : "مرافقين"}`;
+          }
+          return `${leadName} and ${extra} Members`;
+        })()
       : undefined,
     prepared_by: preparedBy || undefined,
   };
